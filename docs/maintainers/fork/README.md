@@ -47,3 +47,4 @@ Ayda bir yapılır.
 ### Upstream'den ayrılan noktalar
 
 - **Move to Every App kapalı** (`src/shared/fork-flags.ts`, `MOVE_TO_EVERY_APP_ENABLED = false`): ayarlardaki bölüm gösterilmez, taşıma sunucu fonksiyonları `FORBIDDEN` döner. Neden: şemamız upstream'inkinden farklı, taşıma hedefe yarım yazar.
+- **nginx `runtime` adresini sürekli çözer** (`deploy/standalone/nginx.conf`: `resolver 127.0.0.11` ve `server runtime:8080 resolve`): upstream'deki `proxy_pass http://runtime:8080` adresi yalnızca nginx açılırken bir kez çözer. Gece yedeği servisi durdurup açınca `runtime` yeni bir iç adres alıyor, nginx eskisine gitmeyi sürdürüyor ve `web` elle yeniden başlatılana kadar her istek 502 dönüyordu (5 ve 6.12.2026; ikincisi 34 saat sürdü). Upstream eşitlemesinde bu dosyada çakışma çıkarsa bu ayar korunur. Upstream'e de önerilebilir.
