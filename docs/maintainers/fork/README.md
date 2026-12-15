@@ -47,4 +47,18 @@ Ayda bir yapılır.
 ### Upstream'den ayrılan noktalar
 
 - **Move to Every App kapalı** (`src/shared/fork-flags.ts`, `MOVE_TO_EVERY_APP_ENABLED = false`): ayarlardaki bölüm gösterilmez, taşıma sunucu fonksiyonları `FORBIDDEN` döner. Neden: şemamız upstream'inkinden farklı, taşıma hedefe yarım yazar.
-- **nginx `runtime` adresini sürekli çözer** (`deploy/standalone/nginx.conf`: `resolver 127.0.0.11` ve `server runtime:8080 resolve`): upstream'deki `proxy_pass http://runtime:8080` adresi yalnızca nginx açılırken bir kez çözer. Gece yedeği servisi durdurup açınca `runtime` yeni bir iç adres alıyor, nginx eskisine gitmeyi sürdürüyor ve `web` elle yeniden başlatılana kadar her istek 502 dönüyordu (5 ve 6.12.2026; ikincisi 34 saat sürdü). Upstream eşitlemesinde bu dosyada çakışma çıkarsa bu ayar korunur. Upstream'e de önerilebilir.
+- **nginx `runtime` adresini sürekli çözer** (`deploy/standalone/nginx.conf`: `resolver 127.0.0.11` ve `server runtime:8080 resolve`): upstream'deki `proxy_pass http://runtime:8080` adresi yalnızca nginx açılırken bir kez çözer. Gece yedeği servisi durdurup açınca `runtime` yeni bir iç adres alıyor, nginx eskisine gitmeyi sürdürüyor ve `web` elle yeniden başlatılana kadar her istek 502 dönüyordu (5 ve 6.12.2026; ikincisi 34 saat sürdü). Düzeltme 7.12.2026'da birleşti ama imaj üretilmediği için canlıya çıkmadı; 13.12.2026'daki haftalık yedekten sonra aynı arıza yaklaşık 56 saat sürdü. Canlıya 15.12.2026'da çıktı ve `runtime`'ın adresi değiştirilerek sınandı. Upstream eşitlemesinde bu dosyada çakışma çıkarsa bu ayar korunur. Upstream'e de önerilebilir.
+
+## İmaj üretimi ve yayın
+
+Bu depoda GitHub Actions kapalı (`Fork imajı` akışı 20.11.2026'dan beri çalışmadı; elle başlatma da reddediliyor). Bu yüzden **`main`'e birleştirmek canlıya çıkmak değildir**: Coolify `ghcr.io/tbaloglu/open-seo-standalone:latest` imajını çeker; imaj yeniden üretilip gönderilmezse canlı eski sürümde kalır.
+
+İmaj sunucuda üretilir (sunucu amd64; bu Mac'te Docker yok):
+
+1. Sunucuda temiz bir kopya: `git clone https://github.com/tbaloglu/open-seo.git` → yayınlanacak commit'e `git checkout`.
+2. `docker build -f deploy/standalone/Dockerfile --label org.opencontainers.image.revision=<commit> -t ghcr.io/tbaloglu/open-seo-standalone:sha-<kısa> .`
+3. Gönderim: Mac'teki `gh` anahtarında `write:packages` izni olmalı (`gh auth refresh -s write:packages`). Anahtar sunucuya stdin ile verilir, geçici bir `DOCKER_CONFIG` klasöründe kullanılır, iş bitince silinir; sunucuda kalıcı giriş bilgisi bırakılmaz. `sha-<kısa>` ve `latest` etiketleri gönderilir.
+4. Coolify'da servis en son imajla yeniden başlatılır (API: `POST /api/v1/services/<uuid>/restart?latest=true`).
+5. Doğrulama: `runtime` konteynerinin imaj etiketindeki `revision` beklenen commit mi, `https://seo.baloglu.uk/` 200 dönüyor mu. Sunucudaki geçici kopya silinir.
+
+Canlıdaki imajın hangi commit'ten üretildiği: `docker image inspect ghcr.io/tbaloglu/open-seo-standalone:latest --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'`.
