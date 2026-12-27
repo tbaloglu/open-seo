@@ -23,8 +23,8 @@ function retryAfterSeconds(response: Response): number | null {
 
 /**
  * One request to an API-key analytics provider, returning its JSON. This
- * decides where a key may go: with a project key, plain fetch reaches only
- * the provider's fixed cloud origin, and any other URL goes through
+ * decides where a key may go: plain fetch reaches only the provider's fixed
+ * cloud origin or a host the operator set, and any other URL goes through
  * publicFetch, so its origin must already have been screened with
  * screenSelfHostedOrigin. Through the gateway no key is set here. Redirects
  * are never followed.
@@ -32,7 +32,7 @@ function retryAfterSeconds(response: Response): number | null {
 export async function requestAnalyticsApi(input: {
   providerName: string;
   auth: AnalyticsKeyAuth;
-  /** The URL is on the provider's fixed cloud origin. */
+  /** The URL is on the provider's fixed cloud origin, or the operator's own. */
   cloud: boolean;
   url: string;
   method?: "GET" | "POST";

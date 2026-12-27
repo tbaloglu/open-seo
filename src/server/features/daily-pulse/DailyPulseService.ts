@@ -41,7 +41,7 @@ const DESCRIPTIONS: Record<PulseAlertType, string> = {
   rising_page:
     "Sayfanın gösterimleri son 7 günde, önceki 28 günün temposuna göre hızla arttı. Yükselen aramaları görmek ve sayfayı onlara göre güçlendirmek için bir fırsat.",
   organic_sessions_drop:
-    "Sitenin Google Analytics organik oturumları son 7 günde, önceki 28 günün temposuna göre sert düştü. Search Console tıklamalarıyla karşılaştırın; ölçüm (etiket) sorunu da olabilir.",
+    "Sitenin aramadan gelen ziyaretleri (organik oturum) son 7 günde, önceki 28 günün temposuna göre sert düştü. Search Console tıklamalarıyla karşılaştırın; ölçüm (etiket) sorunu da olabilir.",
   site_clicks_drop:
     "Sitenin Search Console tıklamaları son 7 günde, önceki 28 günün temposuna göre sert düştü. Gösterim ve ortalama sıra değişimine, son yayınlara ve Google güncellemelerine bakın.",
   ai_clicks_drop:

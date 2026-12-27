@@ -14,6 +14,7 @@ import {
   gscAiDailySite,
   gscDailyPage,
   gscDailySite,
+  projects,
 } from "@/db/schema";
 
 // Reads of the search archive for the daily pulse. Every query is keyed by the
@@ -188,7 +189,18 @@ async function organicSessionTotals(projectId: string, windows: Windows) {
   return { baseline: row?.baseline ?? 0, recent: row?.recent ?? 0 };
 }
 
+/** The project's own domain, which the operator's Umami is matched on. */
+async function projectDomain(projectId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ domain: projects.domain })
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  return row?.domain ?? null;
+}
+
 export const DailyPulseRepository = {
+  projectDomain,
   pageTotals,
   pagesSeenBy,
   siteClickTotals,
