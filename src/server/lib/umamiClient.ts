@@ -73,16 +73,20 @@ function rangeParams(range: UmamiRange) {
 export function createUmamiClient(input: {
   host: string;
   auth: AnalyticsKeyAuth;
+  /** The host comes from the operator's own settings, not from a member. */
+  operatorHost?: boolean;
 }) {
   async function get(path: string, params: Record<string, string> = {}) {
     // A self-hosted host is re-screened on every call: its DNS can change
     // after the connection was saved.
-    const origin = await normalizeUmamiHost(input.host);
+    const origin = input.operatorHost
+      ? new URL(input.host).origin
+      : await normalizeUmamiHost(input.host);
     const query = new URLSearchParams(params).toString();
     return requestAnalyticsApi({
       providerName: PROVIDER_NAME,
       auth: input.auth,
-      cloud: origin === UMAMI_CLOUD_HOST,
+      cloud: input.operatorHost === true || origin === UMAMI_CLOUD_HOST,
       url: `${apiBase(origin)}${path}${query ? `?${query}` : ""}`,
     });
   }

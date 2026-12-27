@@ -139,6 +139,9 @@ declare namespace Cloudflare {
     DATAFORSEO_API_KEY: string;
     // Alternative to DATAFORSEO_API_KEY: buy DataForSEO calls through treg.to.
     TREG_API_TOKEN?: string;
+    // The operator's own Umami, read by the daily pulse (fork).
+    UMAMI_HOST?: string;
+    UMAMI_API_KEY?: string;
     // Hosted production uses Flagship. Other deployments opt in separately.
     CLORO_API_KEY?: string;
     SERP_PROVIDER?: "dataforseo" | "cloro";

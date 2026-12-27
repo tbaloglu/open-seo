@@ -28,7 +28,7 @@ const inputSchema = {
     )
     .optional()
     .describe(
-      "Last day (YYYY-MM-DD) of the 7-day window. Defaults to the latest complete day in the archive: 3 days ago (Pacific Time) for Search Console, 2 days ago for Analytics.",
+      "Last day (YYYY-MM-DD) of the 7-day window. Defaults to the latest complete day in the archive: 3 days ago (Pacific Time) for Search Console, 2 days ago for Analytics, yesterday for Umami.",
     ),
 } as const;
 
@@ -57,12 +57,13 @@ export const getDailyPulseTool = {
   config: {
     title: "Get daily pulse",
     description:
-      "Compute the project's daily pulse alerts from OpenSEO's own Search Console and Analytics archive (no Google calls, no credits). Compares the last 7 complete days with the 28 days before them, scaled to 7 days: site_clicks_drop (the site's Search Console clicks fell 40% or more, with at least 50 baseline clicks), ai_clicks_drop (the same rule for clicks from Google's AI features, AI Overviews and AI Mode), traffic_drop (a page's clicks fell 50% or more, with at least 20 baseline clicks), page_disappeared (a page with at least 50 baseline impressions got none), rising_page (a page that already had data when the baseline began rose 100% or more to at least 100 impressions), host_change (pages moved between the www and the bare address; one alert per project) and organic_sessions_drop (GA4 organic sessions fell 40% or more, with at least 50 baseline sessions). A page's www and bare-host addresses count as one page; its url is the address with the most impressions in the last 7 days. Each alert has the exact numbers and date ranges. Read-only: after each archive run the same alerts are written to the SEO tasks as proposals with codes N-YYYYMMDD-n (see list_seo_tasks). A source is skipped, with the reason, when the archive does not cover the whole 35 days or its data starts after the baseline's first day; run archive_search_data first.",
+      "Compute the project's daily pulse alerts from OpenSEO's own Search Console and Analytics archive and the operator's own Umami, when one is set up (no Google calls, no credits). Compares the last 7 complete days with the 28 days before them, scaled to 7 days: site_clicks_drop (the site's Search Console clicks fell 40% or more, with at least 50 baseline clicks), ai_clicks_drop (the same rule for clicks from Google's AI features, AI Overviews and AI Mode), traffic_drop (a page's clicks fell 50% or more, with at least 20 baseline clicks), page_disappeared (a page with at least 50 baseline impressions got none), rising_page (a page that already had data when the baseline began rose 100% or more to at least 100 impressions), host_change (pages moved between the www and the bare address; one alert per project) and organic_sessions_drop (organic sessions fell 40% or more, with at least 50 baseline sessions; Umami's organic visits where Umami covers the period, else GA4's). A page's www and bare-host addresses count as one page; its url is the address with the most impressions in the last 7 days. Each alert has the exact numbers and date ranges. Read-only: after each archive run the same alerts are written to the SEO tasks as proposals with codes N-YYYYMMDD-n (see list_seo_tasks). A source is skipped, with the reason, when the archive does not cover the whole 35 days or its data starts after the baseline's first day; run archive_search_data first.",
     inputSchema,
     outputSchema: z.looseObject({
       gsc: sourceSchema,
       gscAi: sourceSchema,
       ga4: sourceSchema,
+      umami: sourceSchema,
       alerts: z.array(
         z.looseObject({
           type: z.enum(PULSE_ALERT_TYPES),
@@ -97,7 +98,7 @@ export const getDailyPulseTool = {
             .join("\n")
         : "No alerts.";
     return mcpResponse({
-      text: `${sourceLine("Search Console", pulse.gsc)}\n${sourceLine("Search Console AI features", pulse.gscAi)}\n${sourceLine("Google Analytics", pulse.ga4)}\n${alerts}`,
+      text: `${sourceLine("Search Console", pulse.gsc)}\n${sourceLine("Search Console AI features", pulse.gscAi)}\n${sourceLine("Google Analytics", pulse.ga4)}\n${sourceLine("Umami", pulse.umami)}\n${alerts}`,
       meta: buildProjectMeta(
         context,
         args.projectId,
