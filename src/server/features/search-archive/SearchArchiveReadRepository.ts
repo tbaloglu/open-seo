@@ -14,6 +14,8 @@ import { db } from "@/db";
 import {
   ga4DailyPage,
   ga4DailySite,
+  gscAiDailyPage,
+  gscAiDailySite,
   gscDailyPage,
   gscDailySite,
   gscMonthlyQueryPage,
@@ -136,6 +138,65 @@ async function readGscPages(
     .where(where)
     .groupBy(gscDailyPage.page)
     .orderBy(desc(clicks), asc(gscDailyPage.page))
+    .limit(range.limit)
+    .offset(range.offset);
+}
+
+/** Google's AI features per day: the part of readGscSite they brought. */
+async function readGscAiSite(projectId: string, range: DateRange & Paging) {
+  return db
+    .select({
+      date: gscAiDailySite.date,
+      clicks: gscAiDailySite.clicks,
+      impressions: gscAiDailySite.impressions,
+    })
+    .from(gscAiDailySite)
+    .where(
+      and(
+        eq(gscAiDailySite.projectId, projectId),
+        gte(gscAiDailySite.date, range.startDate),
+        lte(gscAiDailySite.date, range.endDate),
+      ),
+    )
+    .orderBy(asc(gscAiDailySite.date))
+    .limit(range.limit)
+    .offset(range.offset);
+}
+
+/** AI features: one page per day, or every page's totals by clicks. */
+async function readGscAiPages(
+  projectId: string,
+  range: DateRange & Paging,
+  page?: string,
+) {
+  const where = and(
+    eq(gscAiDailyPage.projectId, projectId),
+    gte(gscAiDailyPage.date, range.startDate),
+    lte(gscAiDailyPage.date, range.endDate),
+    page ? eq(gscAiDailyPage.page, page) : undefined,
+  );
+  if (page) {
+    return db
+      .select({
+        date: gscAiDailyPage.date,
+        page: gscAiDailyPage.page,
+        clicks: gscAiDailyPage.clicks,
+        impressions: gscAiDailyPage.impressions,
+      })
+      .from(gscAiDailyPage)
+      .where(where)
+      .orderBy(asc(gscAiDailyPage.date))
+      .limit(range.limit)
+      .offset(range.offset);
+  }
+  const clicks = sumOf(gscAiDailyPage.clicks);
+  const impressions = sumOf(gscAiDailyPage.impressions);
+  return db
+    .select({ page: gscAiDailyPage.page, clicks, impressions })
+    .from(gscAiDailyPage)
+    .where(where)
+    .groupBy(gscAiDailyPage.page)
+    .orderBy(desc(clicks), desc(impressions), asc(gscAiDailyPage.page))
     .limit(range.limit)
     .offset(range.offset);
 }
@@ -266,6 +327,26 @@ async function dataRange(
           .from(gscDailyPage)
           .where(eq(gscDailyPage.projectId, projectId)),
       );
+    case "gsc_ai_site":
+      return firstRow(
+        await db
+          .select({
+            first: min(gscAiDailySite.date),
+            last: max(gscAiDailySite.date),
+          })
+          .from(gscAiDailySite)
+          .where(eq(gscAiDailySite.projectId, projectId)),
+      );
+    case "gsc_ai_page":
+      return firstRow(
+        await db
+          .select({
+            first: min(gscAiDailyPage.date),
+            last: max(gscAiDailyPage.date),
+          })
+          .from(gscAiDailyPage)
+          .where(eq(gscAiDailyPage.projectId, projectId)),
+      );
     case "gsc_query_page":
       return firstRow(
         await db
@@ -303,6 +384,8 @@ export const SearchArchiveReadRepository = {
   dataRange,
   readGscSite,
   readGscPages,
+  readGscAiSite,
+  readGscAiPages,
   readGscQueryPages,
   readGa4Site,
   readGa4Pages,

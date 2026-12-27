@@ -110,6 +110,7 @@ beforeEach(async () => {
   await testDb.client.executeMultiple(`
     DELETE FROM gsc_daily_page;
     DELETE FROM gsc_daily_site;
+    DELETE FROM gsc_ai_daily_site;
     DELETE FROM ga4_daily_site;
     DELETE FROM seo_tasks;
     DELETE FROM search_archive_periods;
@@ -209,6 +210,26 @@ describe("daily pulse rules", () => {
         url: null,
       });
     }
+  });
+
+  it.each([
+    ["fell exactly 40% (100 → 15)", 100, 15, true],
+    ["fell 36% (100 → 16)", 100, 16, false],
+    ["49 baseline clicks, below the minimum (49 → 0)", 49, 0, false],
+  ])("AI clicks drop: %s", async (_name, baseline, recent, fires) => {
+    await testDb.client.executeMultiple(`
+      INSERT INTO search_archive_periods (project_id, source, month, fetched_through, complete, row_count, fetched_at)
+        VALUES ('project', 'gsc_ai_site', '2026-10', '2026-10-31', 1, 1, '2026-11-05T00:00:00.000Z'),
+               ('project', 'gsc_ai_site', '2026-11', '2026-11-19', 0, 1, '2026-11-20T00:00:00.000Z');
+      INSERT INTO gsc_ai_daily_site (project_id, date, clicks, impressions)
+        VALUES ('project', '${BASELINE_DAY}', ${baseline}, 1000), ('project', '${RECENT_DAY}', ${recent}, 200);
+    `);
+
+    const { alerts } = await pulse();
+
+    expect(alerts.map((alert) => alert.type)).toEqual(
+      fires ? ["ai_clicks_drop"] : [],
+    );
   });
 
   it.each([

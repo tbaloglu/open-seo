@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Ga4DataApiError } from "@/server/lib/ga4Errors";
-import { isPermanentArchiveError } from "./archiveFetch";
+import { isPermanentArchiveError } from "./archiveErrors";
 import { SearchArchiveService } from "./SearchArchiveService";
 
 const { testDb, mocks } = await vi.hoisted(async () => {
@@ -102,6 +102,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await testDb.client.executeMultiple(`
     DELETE FROM gsc_daily_page;
+    DELETE FROM gsc_ai_daily_page;
     DELETE FROM gsc_daily_site;
     DELETE FROM gsc_monthly_query_page;
     DELETE FROM ga4_daily_site;
@@ -316,6 +317,70 @@ describe("search archive fetch", () => {
       NOW,
     ).catch((error: unknown) => error);
     expect(isPermanentArchiveError(failure)).toBe(true);
+  });
+});
+
+describe("Google's AI features", () => {
+  it("archives the AI part of the page data apart from the whole", async () => {
+    mocks.getPerformance.mockResolvedValueOnce({
+      // Google reports no position for this scope.
+      rows: [
+        {
+          keys: ["2026-11-18", "https://a.com/"],
+          clicks: 2,
+          impressions: 40,
+          ctr: 0.05,
+        },
+      ],
+    });
+    await SearchArchiveService.fetchPeriod(
+      "project",
+      { ...novemberPages, source: "gsc_ai_page" },
+      NOW,
+    );
+
+    expect(mocks.getPerformance).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "generativeAi" }),
+    );
+    const read = (dataset: "gsc_ai_pages" | "gsc_pages") =>
+      SearchArchiveService.readArchive({
+        projectId: "project",
+        dataset,
+        startDate: "2026-11-01",
+        endDate: "2026-11-30",
+        limit: 10,
+        offset: 0,
+      });
+    expect(await read("gsc_ai_pages")).toEqual([
+      { page: "https://a.com/", clicks: 2, impressions: 40 },
+    ]);
+    expect(await read("gsc_pages")).toEqual([]);
+  });
+
+  it("reads their whole history in a project that only gets incremental runs", async () => {
+    await testDb.client.execute(`INSERT INTO search_archive_periods
+      (project_id, source, month, fetched_through, complete, row_count, fetched_at)
+      VALUES ('project', 'gsc_ai_site', '2026-06', '2026-06-30', 1, 30, '2026-11-19T12:00:00.000Z')`);
+
+    const { fetches } = await SearchArchiveService.plan(
+      "project",
+      "incremental",
+      NOW,
+    );
+
+    // From the first day Google has, without the month already complete.
+    expect(
+      fetches
+        .filter((fetch) => fetch.source === "gsc_ai_site")
+        .map((fetch) => fetch.startDate),
+    ).toEqual([
+      "2026-05-18",
+      "2026-07-01",
+      "2026-08-01",
+      "2026-09-01",
+      "2026-10-01",
+      "2026-11-01",
+    ]);
   });
 });
 

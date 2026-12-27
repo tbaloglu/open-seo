@@ -1,7 +1,7 @@
 import type { WorkflowStep } from "cloudflare:workers";
 import { NonRetryableError } from "cloudflare:workflows";
 import { DailyPulseService } from "@/server/features/daily-pulse/DailyPulseService";
-import { isPermanentArchiveError } from "@/server/features/search-archive/archiveFetch";
+import { isPermanentArchiveError } from "@/server/features/search-archive/archiveErrors";
 import type { ArchiveFetch } from "@/server/features/search-archive/archivePlan";
 import {
   SearchArchiveService,

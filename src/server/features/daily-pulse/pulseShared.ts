@@ -20,6 +20,7 @@ export const PULSE_ALERT_TYPES = [
   "rising_page",
   "organic_sessions_drop",
   "site_clicks_drop",
+  "ai_clicks_drop",
   "host_change",
 ] as const;
 export type PulseAlertType = (typeof PULSE_ALERT_TYPES)[number];
@@ -31,6 +32,7 @@ export const TITLE_LABELS: Record<PulseAlertType, string> = {
   rising_page: "Gösterim artışı",
   organic_sessions_drop: "Organik oturum düşüşü",
   site_clicks_drop: "Site tıklama düşüşü",
+  ai_clicks_drop: "Yapay zekâ araması tıklama düşüşü",
   host_change: "Adres değişikliği",
 };
 
@@ -40,6 +42,7 @@ const PRIORITIES: Record<PulseAlertType, SeoTaskPriority> = {
   rising_page: "medium",
   organic_sessions_drop: "high",
   site_clicks_drop: "high",
+  ai_clicks_drop: "medium",
   host_change: "medium",
 };
 

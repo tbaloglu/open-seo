@@ -70,7 +70,7 @@ export const archiveSearchDataTool = {
   config: {
     title: "Archive Search Console and Analytics data",
     description:
-      "Start copying the project's Google Search Console and Google Analytics history into OpenSEO's archive, so it outlives Google's 16-month limit: daily site totals by device, daily page totals, monthly query × page totals (complete months only), daily GA4 sessions, organic sessions and key events, and daily organic sessions per landing page. It runs in the background, one month at a time; check it with get_search_archive_status. If a run is already going, it is not started twice. Safe to run again: months already archived for good are skipped, so a failed backfill resumes. Uses no credits. Read the archive with get_archived_search_performance.",
+      "Start copying the project's Google Search Console and Google Analytics history into OpenSEO's archive, so it outlives Google's 16-month limit: daily site totals by device, daily page totals, daily clicks and impressions from Google's AI features (AI Overviews and AI Mode, since 2026-05-18) for the site and per page, monthly query × page totals (complete months only), daily GA4 sessions, organic sessions and key events, and daily organic sessions per landing page. It runs in the background, one month at a time; check it with get_search_archive_status. If a run is already going, it is not started twice. Safe to run again: months already archived for good are skipped, so a failed backfill resumes. Uses no credits. Read the archive with get_archived_search_performance.",
     inputSchema: archiveInputSchema,
     outputSchema: z.looseObject({
       started: z.boolean(),
@@ -159,7 +159,7 @@ const archivedInputSchema = {
   dataset: z
     .enum(DATASETS)
     .describe(
-      "gsc_site: Search Console clicks, impressions and position per day (byDevice splits by device). gsc_pages: per page totals over the range by clicks, or one page per day with `page`. gsc_query_pages: monthly query × page totals (complete months only; filter with page and query). ga4_site: sessions, organic sessions and key events per day. ga4_pages: organic sessions per landing page over the range, or one page per day with `page`.",
+      "gsc_site: Search Console clicks, impressions and position per day (byDevice splits by device). gsc_pages: per page totals over the range by clicks, or one page per day with `page`. gsc_ai_site and gsc_ai_pages: the same two for Google's AI features only (AI Overviews and AI Mode; clicks and impressions, no position; from 2026-05-18, already counted inside gsc_site and gsc_pages). gsc_query_pages: monthly query × page totals (complete months only; filter with page and query). ga4_site: sessions, organic sessions and key events per day. ga4_pages: organic sessions per landing page over the range, or one page per day with `page`.",
     ),
   startDate: dateSchema.describe(
     "First day (YYYY-MM-DD). For gsc_query_pages, the month it falls in.",

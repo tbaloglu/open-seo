@@ -540,6 +540,13 @@
       "when": 1795150000000,
       "tag": "0073_every_app_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "6",
+      "when": 1798331270206,
+      "tag": "0077_fork_gsc_ai_archive",
+      "breakpoints": true
     }
   ]
 }
