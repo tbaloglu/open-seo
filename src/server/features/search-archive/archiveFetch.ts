@@ -7,6 +7,7 @@ import {
 import { mapGa4ReportError } from "@/server/features/ga4/services/Ga4ReportingService";
 import { GscService } from "@/server/features/gsc/services/GscService";
 import type { GscDimension } from "@/server/features/gsc/searchAnalytics";
+import type { GscSearchScope } from "@/shared/gsc";
 import { AppError } from "@/server/lib/errors";
 import { Ga4DataApiError, Ga4ReportError } from "@/server/lib/ga4Errors";
 import {
@@ -115,6 +116,7 @@ async function eachGscPage(
   range: { startDate: string; endDate: string },
   dimensions: GscDimension[],
   write: (rows: GscRow[], first: boolean) => Promise<void>,
+  scope?: GscSearchScope,
 ) {
   let total = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
@@ -127,6 +129,7 @@ async function eachGscPage(
       rowLimit: GSC_PAGE_SIZE,
       startRow: total,
       type: "web",
+      scope,
       dataState: "all",
     });
     await write(
@@ -182,6 +185,41 @@ function fetchGsc(
           })),
           first ? days : undefined,
         ),
+      );
+    case "gsc_ai_site":
+      return eachGscPage(
+        projectId,
+        range,
+        ["date"],
+        (rows, first) =>
+          SearchArchiveRepository.upsertGscAiDailySite(
+            projectId,
+            rows.map((row) => ({
+              date: row.keys[0],
+              clicks: row.clicks,
+              impressions: row.impressions,
+            })),
+            first ? days : undefined,
+          ),
+        "generativeAi",
+      );
+    case "gsc_ai_page":
+      return eachGscPage(
+        projectId,
+        range,
+        ["date", "page"],
+        (rows, first) =>
+          SearchArchiveRepository.upsertGscAiDailyPage(
+            projectId,
+            rows.map((row) => ({
+              date: row.keys[0],
+              page: row.keys[1],
+              clicks: row.clicks,
+              impressions: row.impressions,
+            })),
+            first ? days : undefined,
+          ),
+        "generativeAi",
       );
     default:
       return eachGscPage(projectId, range, ["query", "page"], (rows, first) =>

@@ -14,6 +14,8 @@ Fork'un kendi şema değişiklikleri ayrı şema dosyalarında durur (`src/db/fo
 | Postgres   | `drizzle/pg/0052_fork_seo_tasks_search_archive.sql`     |
 | SQLite/D1  | `drizzle/sqlite/0075_fork_project_topic_words.sql`      |
 | Postgres   | `drizzle/pg/0053_fork_project_topic_words.sql`          |
+| SQLite/D1  | `drizzle/sqlite/0077_fork_gsc_ai_archive.sql`           |
+| Postgres   | `drizzle/pg/0055_fork_gsc_ai_archive.sql`               |
 
 ### Kural: uygulanmış geçiş dosyası silinmez, yeniden adlandırılmaz, yeniden üretilmez
 

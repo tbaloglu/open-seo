@@ -44,6 +44,8 @@ const DESCRIPTIONS: Record<PulseAlertType, string> = {
     "Sitenin Google Analytics organik oturumları son 7 günde, önceki 28 günün temposuna göre sert düştü. Search Console tıklamalarıyla karşılaştırın; ölçüm (etiket) sorunu da olabilir.",
   site_clicks_drop:
     "Sitenin Search Console tıklamaları son 7 günde, önceki 28 günün temposuna göre sert düştü. Gösterim ve ortalama sıra değişimine, son yayınlara ve Google güncellemelerine bakın.",
+  ai_clicks_drop:
+    "Google'ın yapay zekâ özelliklerinden (AI Overviews, AI Mode) gelen tıklamalar son 7 günde, önceki 28 günün temposuna göre sert düştü. Yanıtlarda kaynak gösterilen sayfalar değişmiş olabilir; Arama Performansı'nda \"AI search\" seçiliyken sayfalara bakın.",
   host_change:
     "Google sayfaları son 7 günde başka bir adresle (www ya da www'siz) göstermeye başladı. Tercih edilen adres, canonical etiketleri ve 301 yönlendirmeleri tutarlı mı kontrol edin.",
 };
@@ -69,6 +71,7 @@ function alertTypeOf(task: SeoTask): PulseAlertType | null {
 
 const SITE_WIDE_TYPES: ReadonlySet<PulseAlertType> = new Set([
   "site_clicks_drop",
+  "ai_clicks_drop",
   "organic_sessions_drop",
   "host_change",
 ]);

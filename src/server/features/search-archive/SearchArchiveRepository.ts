@@ -1,10 +1,12 @@
 import { and, eq, gte, lte, max, min, ne, or, sql } from "drizzle-orm";
-import { omit } from "remeda";
+import { omit, pick } from "remeda";
 import { db } from "@/db";
 import { getDatabaseProvider } from "@/db/provider";
 import {
   ga4DailyPage,
   ga4DailySite,
+  gscAiDailyPage,
+  gscAiDailySite,
   gscDailyPage,
   gscDailySite,
   gscMonthlyQueryPage,
@@ -138,6 +140,79 @@ async function upsertGscDailyPage(
               eq(gscDailyPage.projectId, projectId),
               gte(gscDailyPage.date, clear.from),
               lte(gscDailyPage.date, clear.to),
+            ),
+          )),
+  );
+}
+
+async function upsertGscAiDailySite(
+  projectId: string,
+  rows: Array<{
+    date: string;
+    clicks: number;
+    impressions: number;
+  }>,
+  clear?: Window,
+) {
+  await writeRows(
+    rows,
+    4,
+    (tx, part) =>
+      tx
+        .insert(gscAiDailySite)
+        .values(part.map((row) => ({ projectId, ...row })))
+        .onConflictDoUpdate({
+          target: [gscAiDailySite.projectId, gscAiDailySite.date],
+          set: pick(excludedMetrics, ["clicks", "impressions"]),
+        }),
+    clear &&
+      ((tx) =>
+        tx
+          .delete(gscAiDailySite)
+          .where(
+            and(
+              eq(gscAiDailySite.projectId, projectId),
+              gte(gscAiDailySite.date, clear.from),
+              lte(gscAiDailySite.date, clear.to),
+            ),
+          )),
+  );
+}
+
+async function upsertGscAiDailyPage(
+  projectId: string,
+  rows: Array<{
+    date: string;
+    page: string;
+    clicks: number;
+    impressions: number;
+  }>,
+  clear?: Window,
+) {
+  await writeRows(
+    rows,
+    5,
+    (tx, part) =>
+      tx
+        .insert(gscAiDailyPage)
+        .values(part.map((row) => ({ projectId, ...row })))
+        .onConflictDoUpdate({
+          target: [
+            gscAiDailyPage.projectId,
+            gscAiDailyPage.date,
+            gscAiDailyPage.page,
+          ],
+          set: pick(excludedMetrics, ["clicks", "impressions"]),
+        }),
+    clear &&
+      ((tx) =>
+        tx
+          .delete(gscAiDailyPage)
+          .where(
+            and(
+              eq(gscAiDailyPage.projectId, projectId),
+              gte(gscAiDailyPage.date, clear.from),
+              lte(gscAiDailyPage.date, clear.to),
             ),
           )),
   );
@@ -378,6 +453,8 @@ async function updateRun(
 export const SearchArchiveRepository = {
   upsertGscDailySite,
   upsertGscDailyPage,
+  upsertGscAiDailySite,
+  upsertGscAiDailyPage,
   upsertGscMonthlyQueryPage,
   upsertGa4DailySite,
   upsertGa4DailyPage,

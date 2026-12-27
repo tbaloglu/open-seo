@@ -13,6 +13,8 @@ import {
 const SOURCE_LABELS: Record<string, string> = {
   gsc_site: "Search Console, site by day",
   gsc_page: "Search Console, pages by day",
+  gsc_ai_site: "Search Console AI features, site by day",
+  gsc_ai_page: "Search Console AI features, pages by day",
   gsc_query_page: "Search Console, queries × pages by month",
   ga4_site: "Analytics, site by day",
   ga4_page: "Analytics, landing pages by day",

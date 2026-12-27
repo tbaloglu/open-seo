@@ -11,6 +11,7 @@ import {
   terminateStuckWorkflow,
 } from "@/server/lib/startWorkflow";
 import {
+  GSC_AI_FIRST_DAY,
   GSC_TIME_ZONE,
   planDailyFetches,
   planMonthlyFetches,
@@ -61,6 +62,21 @@ async function plan(
           today,
           timeZone: GSC_TIME_ZONE,
           periods: await SearchArchiveRepository.listPeriods(projectId, source),
+        }),
+      );
+    }
+    for (const source of ["gsc_ai_site", "gsc_ai_page"] as const) {
+      fetches.push(
+        ...planDailyFetches({
+          source,
+          // Projects archived before this source existed only get incremental
+          // runs, so every run looks at the whole range; months already
+          // complete are skipped.
+          mode: "backfill",
+          today,
+          timeZone: GSC_TIME_ZONE,
+          periods: await SearchArchiveRepository.listPeriods(projectId, source),
+          firstDay: GSC_AI_FIRST_DAY,
         }),
       );
     }
@@ -274,6 +290,8 @@ async function getStatus(projectId: string) {
 export const ARCHIVE_DATASETS = [
   "gsc_site",
   "gsc_pages",
+  "gsc_ai_site",
+  "gsc_ai_pages",
   "gsc_query_pages",
   "ga4_site",
   "ga4_pages",
@@ -301,6 +319,19 @@ async function readArchive(params: {
       );
     case "gsc_pages":
       return SearchArchiveReadRepository.readGscPages(
+        projectId,
+        { startDate, endDate, limit, offset },
+        params.page,
+      );
+    case "gsc_ai_site":
+      return SearchArchiveReadRepository.readGscAiSite(projectId, {
+        startDate,
+        endDate,
+        limit,
+        offset,
+      });
+    case "gsc_ai_pages":
+      return SearchArchiveReadRepository.readGscAiPages(
         projectId,
         { startDate, endDate, limit, offset },
         params.page,

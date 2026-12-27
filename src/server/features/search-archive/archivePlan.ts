@@ -6,6 +6,8 @@ import { ga4DateInTimeZone } from "@/server/features/ga4/services/Ga4Dates";
 export const ARCHIVE_SOURCES = [
   "gsc_site",
   "gsc_page",
+  "gsc_ai_site",
+  "gsc_ai_page",
   "gsc_query_page",
   "ga4_site",
   "ga4_page",
@@ -20,6 +22,8 @@ export type ArchiveMode = "backfill" | "incremental";
 const REVISION_DAYS = 4;
 /** GSC keeps 16 months; GA4 is capped at the same window. */
 const ARCHIVE_WINDOW_MONTHS = 16;
+/** The first day Search Console reports its AI features separately. */
+export const GSC_AI_FIRST_DAY = "2026-05-18";
 /** Search Console reports days, and drops them, in Pacific Time. */
 export const GSC_TIME_ZONE = "America/Los_Angeles";
 /** Incremental runs look at the current month and the two before it. */
@@ -107,9 +111,12 @@ export function planDailyFetches(params: {
   /** The source's time zone, which `fetchedAt` (UTC) is read in. */
   timeZone: string;
   periods: ArchivePeriodState[];
+  /** The first day the source exists at all, when Google started it late. */
+  firstDay?: string;
 }): ArchiveFetch[] {
-  const { source, mode, today, timeZone } = params;
-  const floor = archiveFloor(today);
+  const { source, mode, today, timeZone, firstDay } = params;
+  const googleFloor = archiveFloor(today);
+  const floor = firstDay && firstDay > googleFloor ? firstDay : googleFloor;
   const lastDay = addDays(today, -1);
   const finalThrough = addDays(today, -REVISION_DAYS);
   const byMonth = new Map(params.periods.map((p) => [p.month, p]));

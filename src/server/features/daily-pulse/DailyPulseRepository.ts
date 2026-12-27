@@ -9,7 +9,12 @@ import {
   type SQLWrapper,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { ga4DailySite, gscDailyPage, gscDailySite } from "@/db/schema";
+import {
+  ga4DailySite,
+  gscAiDailySite,
+  gscDailyPage,
+  gscDailySite,
+} from "@/db/schema";
 
 // Reads of the search archive for the daily pulse. Every query is keyed by the
 // project the caller already authorized (or the archive run's own project).
@@ -130,6 +135,30 @@ async function siteClickTotals(projectId: string, windows: Windows) {
   return { baseline: row?.baseline ?? 0, recent: row?.recent ?? 0 };
 }
 
+/** Clicks from Google's AI features in the baseline and the recent window. */
+async function aiClickTotals(projectId: string, windows: Windows) {
+  const { date, clicks } = gscAiDailySite;
+  const [row] = await db
+    .select({
+      baseline: sumBetween(
+        clicks,
+        date,
+        windows.baselineStart,
+        windows.baselineEnd,
+      ),
+      recent: sumBetween(clicks, date, windows.recentStart, windows.recentEnd),
+    })
+    .from(gscAiDailySite)
+    .where(
+      and(
+        eq(gscAiDailySite.projectId, projectId),
+        gte(gscAiDailySite.date, windows.baselineStart),
+        lte(gscAiDailySite.date, windows.recentEnd),
+      ),
+    );
+  return { baseline: row?.baseline ?? 0, recent: row?.recent ?? 0 };
+}
+
 /** GA4 organic sessions in the baseline and the recent window. */
 async function organicSessionTotals(projectId: string, windows: Windows) {
   const { date, organicSessions } = ga4DailySite;
@@ -163,5 +192,6 @@ export const DailyPulseRepository = {
   pageTotals,
   pagesSeenBy,
   siteClickTotals,
+  aiClickTotals,
   organicSessionTotals,
 };

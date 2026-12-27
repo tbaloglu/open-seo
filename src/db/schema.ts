@@ -171,6 +171,8 @@ export const {
   seoTaskUrls,
   gscDailySite,
   gscDailyPage,
+  gscAiDailySite,
+  gscAiDailyPage,
   gscMonthlyQueryPage,
   ga4DailySite,
   ga4DailyPage,

@@ -26,6 +26,10 @@ import {
 const SITE_CLICKS_DROP_PERCENT = 40;
 /** Sites with fewer baseline clicks are too noisy to judge. */
 const SITE_CLICKS_DROP_MIN_BASELINE = 50;
+/** Clicks from Google's AI features fell at least this much. */
+const AI_CLICKS_DROP_PERCENT = 40;
+/** Sites with fewer baseline AI clicks are too noisy to judge. */
+const AI_CLICKS_DROP_MIN_BASELINE = 50;
 /** GA4 organic sessions fell at least this much against the baseline pace. */
 const ORGANIC_DROP_PERCENT = 40;
 /** Sites with fewer baseline organic sessions are too noisy to judge. */
@@ -49,6 +53,8 @@ type SourceStatus =
 
 type DailyPulse = {
   gsc: SourceStatus;
+  /** Search Console's AI features (AI Overviews, AI Mode). */
+  gscAi: SourceStatus;
   ga4: SourceStatus;
   alerts: PulseAlert[];
 };
@@ -203,6 +209,32 @@ function siteClickAlerts(
   ];
 }
 
+function aiClickAlerts(
+  windows: Windows,
+  aiClicks: Totals,
+  clicks: Measured | null,
+): PulseAlert[] {
+  if (
+    aiClicks.baseline < AI_CLICKS_DROP_MIN_BASELINE ||
+    !fellBy(aiClicks.recent, aiClicks.baseline, AI_CLICKS_DROP_PERCENT)
+  ) {
+    return [];
+  }
+  return [
+    buildAlert({
+      type: "ai_clicks_drop",
+      url: null,
+      source:
+        "Search Console, Google'ın yapay zekâ özellikleri, site geneli (OpenSEO arşivi, gsc_ai_daily_site)",
+      metric: "clicks",
+      recent: aiClicks.recent,
+      baseline: aiClicks.baseline,
+      windows,
+      notes: otherSourceNote("sitenin bütün tıklamaları", clicks, windows),
+    }),
+  ];
+}
+
 function organicAlerts(
   windows: Windows,
   sessions: Totals,
@@ -239,25 +271,44 @@ export async function compute(
   options: { date?: string; now?: Date } = {},
 ): Promise<DailyPulse> {
   const now = options.now ?? new Date();
-  const [gscPageMonths, gscSiteMonths, ga4Months, gscData, ga4Data, ga4] =
-    await Promise.all([
-      SearchArchiveRepository.listPeriods(projectId, "gsc_page"),
-      SearchArchiveRepository.listPeriods(projectId, "gsc_site"),
-      SearchArchiveRepository.listPeriods(projectId, "ga4_site"),
-      SearchArchiveReadRepository.dataRange(projectId, "gsc_site"),
-      SearchArchiveReadRepository.dataRange(projectId, "ga4_site"),
-      Ga4ConnectionRepository.getByProjectId(projectId),
-    ]);
-  const gsc = resolveWindows({
+  const [
+    gscPageMonths,
+    gscSiteMonths,
+    gscAiMonths,
+    ga4Months,
+    gscData,
+    gscAiData,
+    ga4Data,
+    ga4,
+  ] = await Promise.all([
+    SearchArchiveRepository.listPeriods(projectId, "gsc_page"),
+    SearchArchiveRepository.listPeriods(projectId, "gsc_site"),
+    SearchArchiveRepository.listPeriods(projectId, "gsc_ai_site"),
+    SearchArchiveRepository.listPeriods(projectId, "ga4_site"),
+    SearchArchiveReadRepository.dataRange(projectId, "gsc_site"),
+    SearchArchiveReadRepository.dataRange(projectId, "gsc_ai_site"),
+    SearchArchiveReadRepository.dataRange(projectId, "ga4_site"),
+    Ga4ConnectionRepository.getByProjectId(projectId),
+  ]);
+  const gscDays = {
     requested: options.date,
     latestComplete: addDays(
       ga4DateInTimeZone(now, GSC_TIME_ZONE),
       -GSC_COMPLETE_LAG_DAYS,
     ),
     lagDays: GSC_COMPLETE_LAG_DAYS,
+  };
+  const gsc = resolveWindows({
+    ...gscDays,
     months: [gscPageMonths, gscSiteMonths],
     firstDataDate: gscData.first,
     label: "Search Console",
+  });
+  const gscAi = resolveWindows({
+    ...gscDays,
+    months: [gscAiMonths],
+    firstDataDate: gscAiData.first,
+    label: "Search Console AI features",
   });
   const ga4Status = resolveWindows({
     requested: options.date,
@@ -285,10 +336,20 @@ export async function compute(
   ]);
   const alerts = [
     ...(gsc.evaluated && clicks ? siteClickAlerts(gsc, clicks, sessions) : []),
+    ...(gscAi.evaluated
+      ? aiClickAlerts(
+          gscAi,
+          await DailyPulseRepository.aiClickTotals(
+            projectId,
+            windowParams(gscAi),
+          ),
+          clicks,
+        )
+      : []),
     ...(gsc.evaluated ? await pageAlerts(projectId, gsc) : []),
     ...(ga4Status.evaluated && sessions
       ? organicAlerts(ga4Status, sessions, clicks)
       : []),
   ];
-  return { gsc, ga4: ga4Status, alerts };
+  return { gsc, gscAi, ga4: ga4Status, alerts };
 }

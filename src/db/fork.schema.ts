@@ -232,6 +232,47 @@ export const gscMonthlyQueryPage = sqliteTable(
   ],
 );
 
+/**
+ * GSC totals per day for Google's AI features (AI Overviews, AI Mode): the
+ * part of gsc_daily_site that came from them. Google has it from 2026-05-18
+ * and reports no position for it.
+ */
+export const gscAiDailySite = sqliteTable(
+  "gsc_ai_daily_site",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    clicks: integer("clicks").notNull(),
+    impressions: integer("impressions").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.projectId, table.date] })],
+);
+
+/** GSC AI feature totals per day and page. */
+export const gscAiDailyPage = sqliteTable(
+  "gsc_ai_daily_page",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    page: text("page").notNull(),
+    clicks: integer("clicks").notNull(),
+    impressions: integer("impressions").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.date, table.page] }),
+    // One page's days, for a page trend.
+    index("gsc_ai_daily_page_page_idx").on(
+      table.projectId,
+      table.page,
+      table.date,
+    ),
+  ],
+);
+
 /** GA4 totals per day: all and organic-search sessions and key events. */
 export const ga4DailySite = sqliteTable(
   "ga4_daily_site",
@@ -282,7 +323,15 @@ export const searchArchivePeriods = sqliteTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     source: text("source", {
-      enum: ["gsc_site", "gsc_page", "gsc_query_page", "ga4_site", "ga4_page"],
+      enum: [
+        "gsc_site",
+        "gsc_page",
+        "gsc_ai_site",
+        "gsc_ai_page",
+        "gsc_query_page",
+        "ga4_site",
+        "ga4_page",
+      ],
     }).notNull(),
     // YYYY-MM
     month: text("month").notNull(),
