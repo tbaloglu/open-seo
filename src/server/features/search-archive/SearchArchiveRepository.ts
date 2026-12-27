@@ -10,7 +10,7 @@ import {
   gscDailySite,
   gscMonthlyQueryPage,
 } from "@/db/schema";
-import { DB_BATCH_SIZE, runBatch } from "@/db/runBatch";
+import { DB_BATCH_SIZE, runBatch, type BatchStatement } from "@/db/runBatch";
 
 // Writes of the search archive, keyed by project_id. The archive job runs in a Workflow started for an already-authorized project.
 
@@ -44,8 +44,8 @@ function chunk<T>(items: T[], size: number): T[][] {
 async function writeRows<T>(
   rows: T[],
   columnsPerRow: number,
-  build: (tx: BatchExecutor, rows: T[]) => Promise<unknown>,
-  clear?: (tx: BatchExecutor) => Promise<unknown>,
+  build: (tx: BatchExecutor, rows: T[]) => BatchStatement,
+  clear?: (tx: BatchExecutor) => BatchStatement,
 ) {
   const perStatement =
     getDatabaseProvider() === "postgres"

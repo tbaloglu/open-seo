@@ -15,10 +15,8 @@ vi.mock("cloudflare:workers", () => ({ env: { DATABASE_PROVIDER: "d1" } }));
 vi.mock("@/db", () => ({ db: testDb.db }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: async (
-      _organizationId: string,
-      projectId: string,
-    ) => (projectId === "project" ? { id: projectId } : null),
+    getAccessibleProject: async (_auth: unknown, projectId: string) =>
+      projectId === "project" ? { id: projectId } : null,
   },
 }));
 
@@ -100,7 +98,7 @@ describe("archive reads", () => {
         },
         context,
       ),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("pages site datasets too", async () => {

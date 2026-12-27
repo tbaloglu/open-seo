@@ -1,21 +1,21 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { FormDialog } from "@/client/components/FormDialog";
+import { WarningIcon } from "@phosphor-icons/react";
 import { useAppForm } from "@/client/components/form/useAppForm";
-import { QueryError } from "@/client/components/QueryState";
-import { Button } from "@/client/components/ui/button";
-import { updateLocalArea } from "@/serverFunctions/local-seo";
-import { LocalCenterField } from "./LocalCenterField";
-import type { LocalCenter } from "./LocalCenterMap";
-import {
-  LOCAL_AREA_ITEMS,
-  LOCAL_AREAS,
-  localAreaOf,
-  type LocalArea,
-} from "./localAreas";
+import { GlassDialog, Spinner } from "@/client/components/optic";
+import { getStandardErrorMessage } from "@/client/lib/error-messages";
+import { updateLocalSettings } from "@/serverFunctions/local-seo";
+import type { LocalScheduleInterval } from "@/shared/local-seo";
+import { localGridSizeSchema } from "@/types/schemas/local-seo";
+import { AreaPicker, CenterField } from "./LocalFields";
+import { plural } from "./LocalParts";
+import { scheduledEstimateNote } from "./LocalConfigureDialog";
+import { LOCAL_AREAS, localAreaOf, type LocalArea } from "./localAreas";
 
 export function LocalAreaDialog({
   projectId,
   tracker,
+  keywordCount,
+  checkActive,
   onClose,
 }: {
   projectId: string;
@@ -25,7 +25,10 @@ export function LocalAreaDialog({
     spacingKm: number;
     latitude: number;
     longitude: number;
+    scheduleInterval: LocalScheduleInterval;
   };
+  keywordCount: number;
+  checkActive: boolean;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -33,17 +36,26 @@ export function LocalAreaDialog({
     area: localAreaOf(tracker),
     center: { latitude: tracker.latitude, longitude: tracker.longitude },
   };
+  // Keep a custom grid's dimensions when only its center moves.
+  const gridFor = (area: LocalArea | null) =>
+    area ? LOCAL_AREAS[area] : tracker;
   const save = useMutation({
-    mutationFn: (value: { area: LocalArea; center: LocalCenter }) =>
-      updateLocalArea({
+    mutationFn: ({ area, center }: typeof current) => {
+      const grid = gridFor(area);
+      return updateLocalSettings({
         data: {
           projectId,
           trackerId: tracker.id,
-          gridSize: LOCAL_AREAS[value.area].gridSize,
-          spacingKm: LOCAL_AREAS[value.area].spacingKm,
-          ...value.center,
+          area: {
+            gridSize: localGridSizeSchema.parse(grid.gridSize),
+            spacingKm: grid.spacingKm,
+            ...center,
+          },
         },
-      }),
+      });
+    },
+    // The error shows inside the dialog.
+    meta: { errorToast: false },
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: ["localSeo", projectId],
@@ -54,57 +66,73 @@ export function LocalAreaDialog({
   const form = useAppForm({
     defaultValues: current,
     onSubmit: async ({ value }) => {
-      // Save is disabled until an area is picked.
-      if (value.area) await save.mutateAsync({ ...value, area: value.area });
+      if (!checkActive) await save.mutateAsync(value).catch(() => undefined);
     },
   });
   return (
-    <FormDialog
+    <GlassDialog
+      className="o-area-local-seo"
       title="Change area"
+      description="New checks search this area. Earlier results keep the points they searched."
       onClose={onClose}
+      busy={save.isPending}
+      note={
+        <form.Subscribe selector={(state) => state.values.area}>
+          {(area) => {
+            if (checkActive)
+              return "Wait for the current check to finish before saving your area changes.";
+            if (!keywordCount) return null;
+            const searches = keywordCount * gridFor(area).gridSize ** 2;
+            return tracker.scheduleInterval !== "manual"
+              ? scheduledEstimateNote(tracker.scheduleInterval, searches)
+              : `Each check: ${plural(searches, "search", "searches")}.`;
+          }}
+        </form.Subscribe>
+      }
       actions={
         <>
-          <Button variant="outline" disabled={save.isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <form.Subscribe
-            selector={(state) => !state.values.area || state.isDefaultValue}
+          <button
+            type="button"
+            className="o-btn o-btn-quiet"
+            disabled={save.isPending}
+            onClick={onClose}
           >
-            {(disabled) => (
-              <Button
+            Cancel
+          </button>
+          <form.Subscribe selector={(state) => state.isDefaultValue}>
+            {(unchanged) => (
+              <button
                 type="submit"
                 form="local-area"
-                pending={save.isPending}
-                disabled={disabled}
+                className="o-btn o-btn-primary"
+                disabled={unchanged || checkActive || save.isPending}
               >
+                {save.isPending ? <Spinner size="xs" /> : null}
                 Save area
-              </Button>
+              </button>
             )}
           </form.Subscribe>
         </>
       }
     >
       <form.AppForm>
-        <form.Form id="local-area" className="space-y-4">
-          <form.AppField name="area">
+        <form.Form id="local-area" className="o-ls-form">
+          <form.Field name="area">
             {(field) => (
-              <field.SelectField
-                label="Area to check"
-                description="New checks search this area. Earlier results are kept."
-                items={LOCAL_AREA_ITEMS}
+              <AreaPicker
+                value={field.state.value}
+                onChange={field.handleChange}
               />
             )}
-          </form.AppField>
+          </form.Field>
           <form.Subscribe selector={(state) => state.values.area}>
             {(area) => (
               <form.Field name="center">
                 {(field) => (
-                  <LocalCenterField
+                  <CenterField
                     projectId={projectId}
                     center={field.state.value}
-                    // A grid saved before areas existed shows as it is until
-                    // an area is picked.
-                    grid={area ? LOCAL_AREAS[area] : tracker}
+                    grid={gridFor(area)}
                     onChange={field.handleChange}
                   />
                 )}
@@ -113,9 +141,14 @@ export function LocalAreaDialog({
           </form.Subscribe>
         </form.Form>
       </form.AppForm>
-      {save.isError && (
-        <QueryError error={save.error} fallback="Could not save this area." />
-      )}
-    </FormDialog>
+      {save.isError ? (
+        <p className="o-error-strip o-ls-strip" role="alert">
+          <WarningIcon aria-hidden />
+          <span>
+            {getStandardErrorMessage(save.error, "Could not save this area.")}
+          </span>
+        </p>
+      ) : null}
+    </GlassDialog>
   );
 }

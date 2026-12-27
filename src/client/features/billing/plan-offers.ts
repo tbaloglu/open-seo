@@ -1,5 +1,5 @@
 import {
-  AUTUMN_AGENCY_PLAN_ID,
+  AUTUMN_MAX_PLAN_ID,
   AUTUMN_PAID_PLAN_ID,
   AUTUMN_PRO_PLAN_ID,
   type CheckoutPlanId,
@@ -22,6 +22,9 @@ export const BASE_PLAN_OFFER: PlanOffer = {
   monthlyCreditsUsd: 10,
 };
 
+// The free plan's credits: a one-time grant in Autumn that never refills.
+export const FREE_PLAN_CREDITS_USD = 0.5;
+
 export const PRO_PLAN_OFFER: PlanOffer = {
   planId: AUTUMN_PRO_PLAN_ID,
   name: "Pro Plan",
@@ -29,9 +32,9 @@ export const PRO_PLAN_OFFER: PlanOffer = {
   monthlyCreditsUsd: 36,
 };
 
-export const AGENCY_PLAN_OFFER: PlanOffer = {
-  planId: AUTUMN_AGENCY_PLAN_ID,
-  name: "Agency Plan",
+export const MAX_PLAN_OFFER: PlanOffer = {
+  planId: AUTUMN_MAX_PLAN_ID,
+  name: "Max Plan",
   priceUsd: 100,
   monthlyCreditsUsd: 120,
 };

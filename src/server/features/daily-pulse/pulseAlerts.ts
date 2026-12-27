@@ -1,5 +1,5 @@
 import { Ga4ConnectionRepository } from "@/server/features/ga4/repositories/Ga4ConnectionRepository";
-import { ga4DateInTimeZone } from "@/server/features/ga4/services/Ga4Dates";
+import { dateInTimeZone } from "@/server/features/analytics/analyticsDates";
 import {
   addDays,
   GSC_TIME_ZONE,
@@ -79,7 +79,7 @@ function firstMissingDay(
   end: string,
 ): string | null {
   const byMonth = new Map(months.map((row) => [row.month, row.fetchedThrough]));
-  for (let day = start; day <= end; ) {
+  for (let day = start; day <= end;) {
     const month = day.slice(0, 7);
     const needed = monthEnd(month) < end ? monthEnd(month) : end;
     const through = byMonth.get(month);
@@ -293,7 +293,7 @@ export async function compute(
   const gscDays = {
     requested: options.date,
     latestComplete: addDays(
-      ga4DateInTimeZone(now, GSC_TIME_ZONE),
+      dateInTimeZone(now, GSC_TIME_ZONE),
       -GSC_COMPLETE_LAG_DAYS,
     ),
     lagDays: GSC_COMPLETE_LAG_DAYS,
@@ -313,7 +313,7 @@ export async function compute(
   const ga4Status = resolveWindows({
     requested: options.date,
     latestComplete: addDays(
-      ga4DateInTimeZone(now, ga4?.propertyTimeZone ?? PULSE_TIME_ZONE),
+      dateInTimeZone(now, ga4?.propertyTimeZone ?? PULSE_TIME_ZONE),
       -GA4_COMPLETE_LAG_DAYS,
     ),
     lagDays: GA4_COMPLETE_LAG_DAYS,

@@ -7,6 +7,7 @@ import {
 } from "@/server/billing/subscription";
 import { ProjectContextRepository } from "@/server/features/project-context/repositories/ProjectContextRepository";
 import { ProjectRepository } from "@/server/features/projects/repositories/ProjectRepository";
+import { setProjectWebsite } from "@/server/features/projects/services/projects";
 import { researchWebsite } from "@/server/features/projects/services/websiteResearch";
 import {
   WEBSITE_UNREADABLE_MESSAGE,
@@ -112,20 +113,25 @@ export async function getAiResearchSetup(projectId: string) {
   };
 }
 
-/** Starts the paid setup once; a running or reviewable run is left as is. */
+/**
+ * Starts the paid setup once; a running or reviewable run is left as is. A
+ * project without a website takes it here, so its research runs in the same
+ * workflow and a reload finds it again.
+ */
 export async function startAiResearchSetup(
-  input: { projectId: string },
+  input: { projectId: string; website?: string },
   customer: BillingCustomerContext,
   // In-app onboarding runs seeded tracking once. MCP setup never spends on
   // answers. A restarted setup keeps the flag it was first started with.
   { runSeededTracking = false } = {},
 ) {
   const setup = await getAiResearchSetup(input.projectId);
-  if (setup.status !== "none" && setup.status !== "failed") return setup;
+  const starts = setup.status === "none" || setup.status === "failed";
   // Any user with > 0 shared usage credits can start and complete this task.
   // Once admitted, never recheck or reserve credits during research: finish
   // all model calls and searches, then bill actual spend, allowing a negative balance.
   if (
+    starts &&
     (await isHostedServerAuthMode()) &&
     (await checkUsageCreditsDepleted(customer)).depleted
   )
@@ -133,10 +139,24 @@ export async function startAiResearchSetup(
       "INSUFFICIENT_CREDITS",
       "You need usage credits to set up AI visibility.",
     );
-  const { instance } = await readSetupRun(input.projectId);
-  if (instance) await instance.restart();
+  // A project that already tracks prompts saves its website without a run.
+  if (input.website)
+    await saveMissingWebsite(input.projectId, input.website, customer);
+  if (!starts) return { ...setup, started: false };
+  // Another request may have started setup during credit or website checks.
+  const run = await readSetupRun(input.projectId);
+  if (run.status === "running" || run.status === "review")
+    return {
+      ...setup,
+      status: run.status,
+      review: run.status === "review" ? run.review : null,
+      failure: null,
+      started: false,
+    };
+  let started = true;
+  if (run.instance) await run.instance.restart();
   else
-    await startWorkflow(
+    started = await startWorkflow(
       env.AI_VISIBILITY_WORKFLOW,
       {
         id: setupInstanceId(input.projectId),
@@ -154,7 +174,26 @@ export async function startAiResearchSetup(
       },
       "AI research setup",
     );
-  return { ...setup, status: "running" as const, failure: null };
+  return { ...setup, status: "running" as const, failure: null, started };
+}
+
+async function saveMissingWebsite(
+  projectId: string,
+  website: string,
+  customer: BillingCustomerContext,
+) {
+  const project = await ProjectRepository.getProjectForOrganization(
+    projectId,
+    customer.organizationId,
+  );
+  if (!project) throw new AppError("NOT_FOUND");
+  if (project.domain) return;
+  await setProjectWebsite(customer.organizationId, {
+    projectId,
+    domain: website,
+    locationCode: project.locationCode,
+    languageCode: project.languageCode,
+  });
 }
 
 /** The paid setup itself. Runs in the AI visibility workflow, once per start. */

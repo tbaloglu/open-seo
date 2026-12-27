@@ -16,7 +16,7 @@ import {
   serpSnapshotFeatures,
   serpSnapshotResults,
 } from "@/db/schema";
-import { DB_BATCH_SIZE, runBatch } from "@/db/runBatch";
+import { DB_BATCH_SIZE, runBatch, type BatchStatement } from "@/db/runBatch";
 
 type Device = "desktop" | "mobile";
 
@@ -92,7 +92,7 @@ function deleteStatements(
 async function runGrouped<T>(
   items: T[],
   statementCount: (item: T) => number,
-  build: (tx: BatchExecutor, item: T) => Promise<unknown>[],
+  build: (tx: BatchExecutor, item: T) => BatchStatement[],
 ) {
   let group: T[] = [];
   let count = 0;

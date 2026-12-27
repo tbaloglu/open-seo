@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GscApiError, GscNotConnectedError } from "@/server/lib/gscErrors";
-import * as searchConsoleTools from "./search-console-tools";
+import {
+  getSearchConsolePerformanceTool,
+  inspectUrlsTool,
+} from "./search-console-tools";
 import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   hasGoogleOAuthConfig: vi.fn(),
   GscService: {
     getPerformance: vi.fn(),
@@ -18,7 +21,7 @@ vi.mock("@/server/features/google/oauth-config", () => ({
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock("@/server/features/gsc/services/GscService", () => ({
@@ -35,7 +38,7 @@ const gscRow = (position: number, impressions = 100) => ({
 });
 
 beforeEach(() => {
-  mocks.getProjectForOrganization.mockResolvedValue({
+  mocks.getAccessibleProject.mockResolvedValue({
     id: "project_1",
     locationCode: 2840,
     languageCode: "en",
@@ -64,8 +67,6 @@ describe("get_search_console_performance", () => {
         },
       ],
     });
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
     const result = await getSearchConsolePerformanceTool.handler(
       {
         projectId: "project_1",
@@ -127,18 +128,17 @@ describe("get_search_console_performance", () => {
       ],
     });
 
-    const result =
-      await searchConsoleTools.getSearchConsolePerformanceTool.handler(
-        {
-          projectId: "project_1",
-          rowLimit: 2,
-          startRow: 10,
-          minPosition: 5,
-          maxPosition: 20,
-          minImpressions: 50,
-        },
-        toolContext,
-      );
+    const result = await getSearchConsolePerformanceTool.handler(
+      {
+        projectId: "project_1",
+        rowLimit: 2,
+        startRow: 10,
+        minPosition: 5,
+        maxPosition: 20,
+        minImpressions: 50,
+      },
+      toolContext,
+    );
 
     expect(mocks.GscService.getPerformance).toHaveBeenCalledWith(
       // Low-click rows sit past Google's first 1,000 (sorted by clicks).
@@ -163,8 +163,6 @@ describe("get_search_console_performance", () => {
     mocks.GscService.getPerformance.mockRejectedValue(
       new GscNotConnectedError("project_1"),
     );
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
     const result = await getSearchConsolePerformanceTool.handler(
       { projectId: "project_1" },
       toolContext,
@@ -185,8 +183,6 @@ describe("get_search_console_performance", () => {
     mocks.GscService.getPerformance.mockRejectedValue(
       new GscApiError(403, "no access"),
     );
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
     const result = await getSearchConsolePerformanceTool.handler(
       { projectId: "project_1" },
       toolContext,
@@ -206,8 +202,6 @@ describe("get_search_console_performance", () => {
     mocks.GscService.getPerformance.mockRejectedValue(
       new GscApiError(403, "denied", "SERVICE_DISABLED"),
     );
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
     const result = await getSearchConsolePerformanceTool.handler(
       { projectId: "project_1" },
       toolContext,
@@ -218,87 +212,23 @@ describe("get_search_console_performance", () => {
     expect(first.type === "text" && first.text).not.toContain("reconnect");
   });
 
-  it.each<
-    [
-      string,
-      Partial<
-        Parameters<
-          typeof searchConsoleTools.getSearchConsolePerformanceTool.handler
-        >[0]
-      >,
-    ]
-  >([
-    [
-      "searchAppearance with another dimension",
-      { dimensions: ["query", "searchAppearance"] },
-    ],
-    ["a half-specified explicit date range", { startDate: "2026-01-01" }],
-    [
-      "generativeAi on Google News",
-      { scope: "generativeAi", type: "googleNews" },
-    ],
-    [
-      "generativeAi with the query dimension",
-      { scope: "generativeAi", dimensions: ["query"] },
-    ],
-    [
-      "generativeAi with a position filter",
-      { scope: "generativeAi", minPosition: 5 },
-    ],
-    [
-      "generativeAi on Discover by device",
-      { scope: "generativeAi", type: "discover", dimensions: ["device"] },
-    ],
-  ])("rejects %s before calling Google", async (_label, args) => {
-    const result =
-      await searchConsoleTools.getSearchConsolePerformanceTool.handler(
-        { projectId: "project_1", ...args },
-        toolContext,
-      );
-
-    expect(result.structuredContent).toMatchObject({
-      reason: "invalid_request",
-    });
-    expect(mocks.GscService.getPerformance).not.toHaveBeenCalled();
-  });
-
-  it("reads AI features alone and says so in the answer", async () => {
-    mocks.GscService.getPerformance.mockResolvedValue({
-      siteUrl: "https://example.com/",
-      request: {
-        dimensions: ["page"],
-        scope: "generativeAi",
-        startDate: "2026-11-01",
-        endDate: "2026-11-30",
-      },
-      rows: [
-        {
-          keys: ["https://example.com/guide"],
-          clicks: 4,
-          impressions: 125,
-          ctr: 0.032,
-        },
-      ],
-    });
-    const result =
-      await searchConsoleTools.getSearchConsolePerformanceTool.handler(
-        { projectId: "project_1", scope: "generativeAi" },
-        toolContext,
-      );
-
-    expect(mocks.GscService.getPerformance).toHaveBeenCalledWith(
-      expect.objectContaining({ scope: "generativeAi" }),
+  it("says how to fix a webMultimodal request Google rejects", async () => {
+    mocks.GscService.getPerformance.mockRejectedValue(
+      new GscApiError(400, "Search Console API error (400): bad request"),
+    );
+    const result = await getSearchConsolePerformanceTool.handler(
+      { projectId: "project_1", type: "webMultimodal" },
+      toolContext,
     );
     expect(result.structuredContent).toMatchObject({
-      scope: "generativeAi",
-      rowCount: 1,
+      ok: false,
+      reason: "invalid_request",
     });
-    expect(textContent(result)).toContain("AI features only");
+    expect(textContent(result)).toContain("pass dimensions without 'query'");
+    expect(textContent(result)).not.toContain("reconnect");
   });
 
   it("rejects a range whose start is after its end, before checking Google's 16 months", async () => {
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
     const result = await getSearchConsolePerformanceTool.handler(
       {
         projectId: "project_1",
@@ -309,13 +239,93 @@ describe("get_search_console_performance", () => {
     );
 
     expect(textContent(result)).toBe("startDate must be on or before endDate.");
+  });
+
+  it("forwards scope 'generativeAi' and labels it in the response", async () => {
+    mocks.GscService.getPerformance.mockResolvedValue({
+      siteUrl: "https://example.com/",
+      connectedBy: "alice@example.com",
+      request: {
+        dimensions: ["page"],
+        scope: "generativeAi",
+        startDate: "2026-11-01",
+        endDate: "2026-11-30",
+        rowLimit: 250,
+      },
+      rows: [
+        {
+          keys: ["https://example.com/guide"],
+          clicks: 420,
+          impressions: 12500,
+          ctr: 0.0336,
+        },
+      ],
+    });
+    const result = await getSearchConsolePerformanceTool.handler(
+      { projectId: "project_1", scope: "generativeAi", dimensions: ["page"] },
+      toolContext,
+    );
+    expect(mocks.GscService.getPerformance).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "generativeAi", dimensions: ["page"] }),
+    );
+    expect(result.structuredContent).toMatchObject({
+      ok: true,
+      scope: "generativeAi",
+      rowCount: 1,
+    });
+    expect(textContent(result)).toContain("generativeAi");
+  });
+
+  it.each<
+    [
+      string,
+      Partial<Parameters<typeof getSearchConsolePerformanceTool.handler>[0]>,
+    ]
+  >([
+    [
+      "searchAppearance with another dimension",
+      { dimensions: ["query", "searchAppearance"] },
+    ],
+    [
+      "brandedClassification with a query filter",
+      {
+        dimensions: ["brandedClassification"],
+        filters: [
+          { dimension: "query", operator: "contains", expression: "seo" },
+        ],
+      },
+    ],
+    ["a half-specified explicit date range", { startDate: "2026-01-01" }],
+    [
+      "generativeAi on an unsupported search type",
+      { scope: "generativeAi", type: "googleNews" },
+    ],
+    [
+      "generativeAi with query dimension",
+      { scope: "generativeAi", dimensions: ["query"] },
+    ],
+    [
+      "generativeAi with a position filter",
+      { scope: "generativeAi", dimensions: ["page"], minPosition: 5 },
+    ],
+    [
+      "generativeAi on Discover with device",
+      { scope: "generativeAi", type: "discover", dimensions: ["device"] },
+    ],
+  ])("rejects %s before calling Google", async (_label, patch) => {
+    const result = await getSearchConsolePerformanceTool.handler(
+      { projectId: "project_1", ...patch },
+      toolContext,
+    );
+    expect(result.structuredContent).toMatchObject({
+      ok: false,
+      reason: "invalid_request",
+    });
     expect(mocks.GscService.getPerformance).not.toHaveBeenCalled();
   });
 
   it("returns a setup message in self-hosted mode without a Google client", async () => {
     mocks.hasGoogleOAuthConfig.mockResolvedValue(false);
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
     const result = await getSearchConsolePerformanceTool.handler(
       { projectId: "project_1" },
       toolContext,
@@ -358,8 +368,6 @@ describe("inspect_urls", () => {
         },
       ],
     });
-    const { inspectUrlsTool } = searchConsoleTools;
-
     const result = await inspectUrlsTool.handler(
       {
         projectId: "project_1",
@@ -399,8 +407,6 @@ describe("inspect_urls", () => {
     mocks.GscService.inspectUrls.mockRejectedValue(
       new GscNotConnectedError("project_1"),
     );
-    const { inspectUrlsTool } = searchConsoleTools;
-
     const result = await inspectUrlsTool.handler(
       { projectId: "project_1", urls: ["https://example.com/a"] },
       toolContext,
@@ -414,8 +420,6 @@ describe("inspect_urls", () => {
 
   it("returns a setup message for inspect_urls in self-hosted mode without a Google client", async () => {
     mocks.hasGoogleOAuthConfig.mockResolvedValue(false);
-    const { inspectUrlsTool } = searchConsoleTools;
-
     const result = await inspectUrlsTool.handler(
       { projectId: "project_1", urls: ["https://example.com/a"] },
       toolContext,

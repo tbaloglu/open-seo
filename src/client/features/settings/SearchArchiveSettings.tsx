@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive } from "lucide-react";
 import { toast } from "sonner";
-import { CardShell } from "@/client/components/CardShell";
-import { QueryState } from "@/client/components/QueryState";
-import { Button } from "@/client/components/ui/button";
+import { Btn } from "@/client/components/optic";
+import {
+  GhostRows,
+  LoadError,
+  Row,
+  Section,
+} from "@/client/features/settings/optic/layout";
 import { getStandardErrorMessage } from "@/client/lib/error-messages";
 import {
   getSearchArchiveStatus,
@@ -19,6 +22,18 @@ const SOURCE_LABELS: Record<string, string> = {
   ga4_site: "Analytics, site by day",
   ga4_page: "Analytics, landing pages by day",
 };
+
+type ArchiveRun = NonNullable<
+  Awaited<ReturnType<typeof getSearchArchiveStatus>>["run"]
+>;
+
+const minute = (iso: string) => iso.slice(0, 16).replace("T", " ");
+
+function runSummary(run: ArchiveRun) {
+  const finished = run.finishedAt ? `, finished ${minute(run.finishedAt)}` : "";
+  const note = run.note ? ` ${run.note}` : "";
+  return `${run.status} (${run.mode}), started ${minute(run.startedAt)}${finished}, ${run.rowsWritten.toLocaleString()} rows.${note}`;
+}
 
 /**
  * The project's own copy of its Search Console and Analytics history, kept
@@ -49,68 +64,58 @@ export function SearchArchiveSettings({ projectId }: { projectId: string }) {
       toast.error(getStandardErrorMessage(error, "Couldn't start archiving.")),
   });
 
+  const status = statusQuery.data;
+  const running = status?.run?.status === "running";
+
   return (
-    <CardShell
+    <Section
       title="Search data archive"
-      icon={<Archive className="size-4" />}
-      action={
-        <Button
+      description="Google keeps Search Console data for 16 months. OpenSEO keeps its own copy so older months stay comparable."
+      actions={
+        <Btn
           size="sm"
-          variant="outline"
-          disabled={
-            startMutation.isPending ||
-            statusQuery.data?.run?.status === "running" ||
-            !(
-              statusQuery.data?.connected.gsc || statusQuery.data?.connected.ga4
-            )
-          }
+          pending={startMutation.isPending || running}
+          disabled={!(status?.connected.gsc || status?.connected.ga4)}
           onClick={() => startMutation.mutate()}
         >
           Archive now
-        </Button>
+        </Btn>
       }
     >
-      <QueryState
-        query={statusQuery}
-        errorFallback="Couldn't load the archive."
-      >
-        {({ run, coverage, connected }) => (
-          <div className="space-y-3 text-sm">
-            <p className="text-muted-foreground">
-              Google keeps Search Console data for 16 months. OpenSEO keeps its
-              own copy so older months stay comparable.
-            </p>
-            {!connected.gsc && !connected.ga4 ? (
-              <p>Connect Search Console or Google Analytics to archive.</p>
-            ) : null}
-            {run ? (
-              <p>
-                Last run: {run.status} ({run.mode}), started{" "}
-                {run.startedAt.slice(0, 16).replace("T", " ")}
-                {run.finishedAt
-                  ? `, finished ${run.finishedAt.slice(0, 16).replace("T", " ")}`
-                  : ""}
-                , {run.rowsWritten.toLocaleString()} rows.
-                {run.note ? ` ${run.note}` : ""}
-              </p>
-            ) : (
-              <p>Not archived yet.</p>
-            )}
-            {coverage.length > 0 ? (
-              <ul className="space-y-0.5 text-muted-foreground">
-                {coverage.map((row) => (
-                  <li key={row.source}>
-                    {SOURCE_LABELS[row.source] ?? row.source}:{" "}
-                    {row.firstDataDate && row.lastDataDate
-                      ? `${row.firstDataDate} → ${row.lastDataDate}`
-                      : "no data yet"}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        )}
-      </QueryState>
-    </CardShell>
+      {status ? (
+        <>
+          <Row
+            label="Last run"
+            description={
+              !status.connected.gsc && !status.connected.ga4
+                ? "Connect Search Console or Google Analytics to archive."
+                : status.run
+                  ? runSummary(status.run)
+                  : "Not archived yet."
+            }
+          />
+          {status.coverage.map((row) => (
+            <Row
+              key={row.source}
+              label={SOURCE_LABELS[row.source] ?? row.source}
+              description={
+                row.firstDataDate && row.lastDataDate
+                  ? `${row.firstDataDate} → ${row.lastDataDate}`
+                  : "No data yet"
+              }
+            />
+          ))}
+        </>
+      ) : statusQuery.isPending ? (
+        <GhostRows rows={2} label="Loading the archive" />
+      ) : (
+        <LoadError
+          error={statusQuery.error}
+          fallback="Couldn't load the archive."
+          onRetry={() => void statusQuery.refetch()}
+          retrying={statusQuery.isFetching}
+        />
+      )}
+    </Section>
   );
 }

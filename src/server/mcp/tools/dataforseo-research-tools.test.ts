@@ -7,7 +7,7 @@ import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
   createDataforseoClient: vi.fn(),
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   fetchSerpLocationsForCountry: vi.fn(),
 }));
 
@@ -33,7 +33,7 @@ vi.mock("@/server/lib/dataforseo/serp-locations", () => ({
 
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 
@@ -47,7 +47,7 @@ const usProjectRow = {
 
 describe("DataForSEO research MCP tools", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue(usProjectRow);
+    mocks.getAccessibleProject.mockResolvedValue(usProjectRow);
     mocks.fetchSerpLocationsForCountry.mockResolvedValue([
       { locationName: "San Jose,California,United States" },
     ]);
@@ -129,6 +129,13 @@ describe("DataForSEO research MCP tools", () => {
   it("fetches one local SERP with search_places disabled and trims rows", async () => {
     const local = vi.fn().mockResolvedValue([
       {
+        type: "maps_paid_item",
+        title: "Sponsored Cafe",
+        rank_group: 1,
+        rank_absolute: 1,
+      },
+      {
+        type: "maps_search",
         title: "Acme Cafe",
         rank_group: 1,
         rank_absolute: 2,
@@ -170,10 +177,44 @@ describe("DataForSEO research MCP tools", () => {
       .passthrough()
       .parse(result.structuredContent);
     expect(content.results).toEqual([
-      { title: "Acme Cafe", rank_group: 1, rank_absolute: 2 },
+      {
+        title: "Sponsored Cafe",
+        rank: null,
+        rank_absolute: 1,
+        sponsored: true,
+      },
+      { title: "Acme Cafe", rank: 1, rank_absolute: 2, sponsored: false },
     ]);
-    expect(textContent(result)).toContain("rank | title | rating");
-    expect(textContent(result)).toContain("Acme Cafe");
+    expect(textContent(result)).toContain("rank | position | title | rating");
+    expect(textContent(result)).toContain("sponsored | 1 | Sponsored Cafe");
+    expect(textContent(result)).toContain("1 | 2 | Acme Cafe");
+  });
+
+  // Local Finder marks ads with is_paid and gives them the same type, so its
+  // rank_group counts the ads too.
+  it("ranks Local Finder results without its sponsored listings", async () => {
+    const local = vi.fn().mockResolvedValue([
+      { type: "local_pack", is_paid: true, title: "Ad", rank_group: 1 },
+      { type: "local_pack", is_paid: false, title: "Acme", rank_group: 2 },
+    ]);
+    mocks.createDataforseoClient.mockReturnValue({ serp: { local } });
+
+    const result = await researchTools.getLocalSerpResultsTool.handler(
+      {
+        projectId: "project_1",
+        keyword: "coffee",
+        near: { latitude: 33.1, longitude: -84.9 },
+        searchType: "local_finder",
+      },
+      toolContext,
+    );
+
+    expect(result.structuredContent).toMatchObject({
+      results: [
+        { title: "Ad", rank: null, sponsored: true },
+        { title: "Acme", rank: 1, sponsored: false },
+      ],
+    });
   });
 
   // EVE-67: a coordinate with no zoom lets DataForSEO pick one, and its guess
@@ -342,6 +383,45 @@ describe("DataForSEO research MCP tools", () => {
     expect(out).toContain("seo automation");
   });
 
+  it("sends keywords in the form DataForSEO has data for", async () => {
+    const keywordOverview = vi.fn().mockResolvedValue([]);
+    mocks.createDataforseoClient.mockReturnValue({
+      labs: { keywordOverview },
+    });
+
+    await researchTools.getKeywordMetricsTool.handler(
+      {
+        projectId: "project_1",
+        keywords: [
+          "İstanbul otel",
+          // Must not become "ıstanbul", which has no data either.
+          "Istanbul otel",
+          "KIRMIZI ELBİSE",
+          "ca\u0300 phe\u0302", // decomposed accents
+          "\u095e\u094b\u0928", // precomposed nukta letter
+          "ｉｐｈｏｎｅ",
+          "ｶﾌｪ",
+          "schuhe  damen",
+        ],
+      },
+      toolContext,
+    );
+
+    expect(keywordOverview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keywords: [
+          "istanbul otel",
+          "kirmizi elbise",
+          "c\u00e0 ph\u00ea",
+          "\u092b\u093c\u094b\u0928",
+          "iphone",
+          "カフェ",
+          "schuhe damen",
+        ],
+      }),
+    );
+  });
+
   it("scopes volume and CPC to a city while KD and intent stay national", async () => {
     const keywordOverview = vi.fn().mockResolvedValue([
       {
@@ -482,7 +562,7 @@ describe("get_ranked_keywords scope handling", () => {
     >();
 
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue(usProjectRow);
+    mocks.getAccessibleProject.mockResolvedValue(usProjectRow);
     rankedKeywords.mockResolvedValue({ items: [], totalCount: 0 });
     mocks.createDataforseoClient.mockReturnValue({
       domain: { rankedKeywords },

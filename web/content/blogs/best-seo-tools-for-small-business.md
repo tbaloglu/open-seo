@@ -43,7 +43,7 @@ Whichever you pick, set up Google Search Console first. It's free, and it's the 
 
 OpenSEO is an open source SEO platform built for business owners and marketers. It does the SEO work a business needs in one place:
 
-- **Keyword research:** search volumes, difficulty, and the keywords your competitors rank for that you don't.
+- **[Keyword research](/features/keyword-research):** search volumes, difficulty, and the keywords your competitors rank for that you don't.
 - **Rank tracking:** where you show up on Google for the searches that matter to you.
 - **Backlinks:** who links to you and your competitors, with spam scores and new and lost links over the past year.
 - **Site audits:** broken links, missing titles, slow pages, and other problems that hold your rankings back.
@@ -69,7 +69,7 @@ A business owner who researches 100 keywords, checks 20 backlink profiles, and t
 - **It works with AI agents.** Connect Claude, ChatGPT, Codex, or Cursor through [MCP](/features/mcp) and ask for the research in plain English: "find keywords my competitors rank for that I don't." The agent saves its work to your account, so you can check it in the app.
 - **It's open source.** The code is public under the MIT license, and you can [self-host it](/docs/self-hosting).
 
-**For agencies and teams:** there are no per-seat fees and no project limits. [Invite your team](/docs/teams) to share projects and credits, and send clients [reports](/docs/reports) by link or PDF. A freelancer managing 15 client sites spends up to about $41 a month. Pro ($30 a month) and Agency ($100 a month) include 20% more usage than you pay for.
+**For agencies and teams:** there are no per-seat fees and no project limits. [Invite your team](/docs/teams) to share projects and credits, and send clients [reports](/docs/reports) by link or PDF. A freelancer managing 15 client sites spends up to about $41 a month. Pro ($30 a month) and Max ($100 a month) include 20% more usage than you pay for.
 
 **Where another tool is stronger:**
 
@@ -108,7 +108,7 @@ SE Ranking covers keyword research, competitor analysis, site audits, and rank t
 
 ## How much should a small business spend on SEO tools?
 
-Start at $0 with Google Search Console. Once you're writing pages to rank or keeping an eye on competitors, $10 to $50 a month covers most small businesses. A tool over $100 a month earns its place only if someone uses it every week. If nobody logs in, cancel it.
+Start at $0 with Google Search Console. Once you're writing pages to rank or keeping an eye on competitors, $10 to $50 a month covers most small businesses. A tool over $100 a month earns its place only if someone uses it every week. If nobody logs in, cancel it. For what $0, $10 and $30 a month each buy, see our comparison of [cheap SEO tools](/blogs/cheap-seo-tools).
 
 ## FAQ
 

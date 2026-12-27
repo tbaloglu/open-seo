@@ -1,13 +1,6 @@
-import { Sparkles } from "lucide-react";
-import { Badge } from "@/client/components/ui/badge";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/client/components/ui/tooltip";
 import { exportRows } from "@/client/lib/exportRows";
+import { fromUsd, type Money } from "@/client/lib/money";
 import { captureClientEvent } from "@/client/lib/posthog";
-import { isGoogleRedirect } from "@/shared/google-serp-url";
 import { formatLocationLabel } from "@/shared/keyword-locations";
 import type {
   RankTrackingDeviceResult,
@@ -15,7 +8,7 @@ import type {
 } from "@/types/schemas/rank-tracking";
 import { formatExportTimestamp } from "@/client/lib/db-timestamp";
 
-const FEATURE_SHORT_LABELS: Record<string, string> = {
+export const FEATURE_SHORT_LABELS: Record<string, string> = {
   featured_snippet: "FS",
   people_also_ask: "PAA",
   ai_overview: "AI",
@@ -27,7 +20,7 @@ const FEATURE_SHORT_LABELS: Record<string, string> = {
   top_stories: "News",
 };
 
-const FEATURE_TOOLTIPS: Record<string, string> = {
+export const FEATURE_TOOLTIPS: Record<string, string> = {
   featured_snippet:
     "Featured Snippet — highlighted answer box at top of results",
   people_also_ask: "People Also Ask — expandable related questions",
@@ -40,157 +33,26 @@ const FEATURE_TOOLTIPS: Record<string, string> = {
   top_stories: "Top Stories — news articles carousel",
 };
 
-export function SerpFeatureTags({ features }: { features: string[] }) {
-  const notable = features.filter((f) => f in FEATURE_SHORT_LABELS);
-  if (notable.length === 0) return null;
-  return (
-    <div className="flex gap-1 flex-wrap">
-      {notable.map((f) => (
-        <Badge
-          key={f}
-          variant="secondary"
-          size="sm"
-          className="cursor-help"
-          title={FEATURE_TOOLTIPS[f] ?? f}
-        >
-          {f === "ai_overview" && <Sparkles />}
-          {FEATURE_SHORT_LABELS[f]}
-        </Badge>
-      ))}
-    </div>
-  );
+export function csvChange({
+  position,
+  previousPosition,
+  checkedAt,
+}: Pick<
+  RankTrackingDeviceResult,
+  "position" | "previousPosition" | "checkedAt"
+>): number | string {
+  if (!checkedAt) return "";
+  if (position === null) return "Not found";
+  return previousPosition === null ? "new" : previousPosition - position;
 }
 
-export function DeviceRankCell({
-  result,
-}: {
-  result: RankTrackingDeviceResult;
-}) {
-  const { position, previousPosition } = result;
-
-  // Nothing at all
-  if (position === null && previousPosition === null) {
-    return <span className="text-muted-foreground">-</span>;
-  }
-
-  // Was ranking, now lost
-  if (position === null && previousPosition !== null) {
-    return (
-      <span className="inline-flex items-center gap-1.5">
-        <span className="w-6 text-right font-mono text-xs text-muted-foreground">
-          {previousPosition}
-        </span>
-        <span className="text-muted-foreground/60">→</span>
-        <span className="font-mono rounded px-1.5 py-0.5 text-xs font-semibold bg-destructive/15 text-destructive">
-          lost
-        </span>
-      </span>
-    );
-  }
-
-  // First check — no previous data
-  if (previousPosition === null) {
-    return <span className="font-mono">{position}</span>;
-  }
-
-  // Both exist — show old → new with colored badge
-  const change = previousPosition - position!;
-  let badgeClass = "bg-muted text-foreground";
-  if (change > 0) badgeClass = "bg-success/20 text-success";
-  if (change < 0) badgeClass = "bg-warning/20 text-warning";
-
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="w-6 text-right font-mono text-xs text-muted-foreground">
-        {previousPosition}
-      </span>
-      <span className="text-muted-foreground/60">→</span>
-      <span
-        className={`font-mono rounded px-1.5 py-0.5 text-xs font-semibold ${badgeClass}`}
-      >
-        {position}
-      </span>
-    </span>
-  );
-}
-
-export function DeviceUrlCell({
-  result,
-  domain,
-}: {
-  result: RankTrackingDeviceResult;
-  domain: string;
-}) {
-  if (!result.rankingUrl) {
-    return <span className="text-xs text-muted-foreground">-</span>;
-  }
-  const href = toFullUrl(result.rankingUrl, domain);
-  // Until a run resolves them, Google's goto links have no useful path to show.
-  if (isGoogleRedirect(result.rankingUrl)) {
-    return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block w-fit text-xs underline"
-            />
-          }
-        >
-          View page
-        </TooltipTrigger>
-        <TooltipContent>Google hid this page's address.</TooltipContent>
-      </Tooltip>
-    );
-  }
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="block truncate text-xs hover:underline"
-      title={result.rankingUrl}
-    >
-      {toPath(result.rankingUrl)}
-    </a>
-  );
-}
-
-const compactFormatter = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-
-export function VolumeCell({ value }: { value: number | null }) {
-  if (value == null) return <span className="text-muted-foreground">-</span>;
-  return (
-    <span className="font-mono text-sm">{compactFormatter.format(value)}</span>
-  );
-}
-
-export function CpcCell({ value }: { value: number | null }) {
-  if (value == null) return <span className="text-muted-foreground">-</span>;
-  return <span className="font-mono text-sm">${value.toFixed(2)}</span>;
-}
-
-/** Numeric change for CSV export — numbers bypass the CSV formula-injection sanitizer */
-export function csvChange(
-  current: number | null,
-  previous: number | null,
-): number | string {
-  if (previous === null) return current !== null ? "new" : "";
-  if (current === null) return "lost";
-  return previous - current;
-}
-
-function buildRankTrackingExport(
-  sorted: RankTrackingRow[],
-  showDesktop: boolean,
-  showMobile: boolean,
-  locationName?: string | null,
-): { headers: string[]; rows: (string | number)[][] } {
+function buildRankTrackingExport({
+  rows: sorted,
+  money,
+  showDesktop,
+  showMobile,
+  locationName,
+}: RankExportOptions): { headers: string[]; rows: (string | number)[][] } {
   const headers = [
     "Keyword",
     // Exports lack the table's tooltip, so name the city inline.
@@ -224,11 +86,11 @@ function buildRankTrackingExport(
     row.keyword,
     row.searchVolume ?? "",
     row.keywordDifficulty ?? "",
-    row.cpc ?? "",
+    row.cpc == null ? "" : fromUsd(row.cpc, money),
     ...(showDesktop
       ? [
           row.desktop.position ?? "",
-          csvChange(row.desktop.position, row.desktop.previousPosition),
+          csvChange(row.desktop),
           row.desktop.rankingUrl ?? "",
           row.desktop.serpFeatures.join(", "),
           row.desktop.checkedAt
@@ -239,7 +101,7 @@ function buildRankTrackingExport(
     ...(showMobile
       ? [
           row.mobile.position ?? "",
-          csvChange(row.mobile.position, row.mobile.previousPosition),
+          csvChange(row.mobile),
           row.mobile.rankingUrl ?? "",
           row.mobile.serpFeatures.join(", "),
           row.mobile.checkedAt
@@ -251,22 +113,20 @@ function buildRankTrackingExport(
   return { headers, rows };
 }
 
-export function exportRankTracking(args: {
+type RankExportOptions = {
   format: "csv" | "sheets";
   rows: RankTrackingRow[];
+  money: Money;
   showDesktop: boolean;
   showMobile: boolean;
   domain: string;
   locationName?: string | null;
   scope?: "selection";
-}) {
+};
+
+export function exportRankTracking(args: RankExportOptions) {
   const { format, scope } = args;
-  const { headers, rows } = buildRankTrackingExport(
-    args.rows,
-    args.showDesktop,
-    args.showMobile,
-    args.locationName,
-  );
+  const { headers, rows } = buildRankTrackingExport(args);
   // CSV file download keeps cents-formatted CPC for human readability;
   // clipboard/Sheets export uses raw numbers (see buildRankTrackingExport).
   const exportedRows =
@@ -290,7 +150,7 @@ export function exportRankTracking(args: {
   }
 }
 
-function toPath(url: string): string {
+export function toPath(url: string): string {
   try {
     return new URL(url).pathname;
   } catch {
@@ -298,7 +158,7 @@ function toPath(url: string): string {
   }
 }
 
-function toFullUrl(url: string, domain: string): string {
+export function toFullUrl(url: string, domain: string): string {
   if (url.startsWith("http")) return url;
   return `https://${domain}${url}`;
 }

@@ -85,6 +85,25 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// Hava Temizleyiciler: Google moved the pages from the bare host to www.
+async function movedPages() {
+  await siteDay("2026-09-01", 0);
+  for (const path of ["/", "/filtre"]) {
+    await pageDay(`https://hava.example${path}`, BASELINE_START, 40, 400);
+    await pageDay(`https://www.hava.example${path}`, RECENT_START, 10, 100);
+  }
+}
+
+async function bothDropped(ga4BaselineDay: string) {
+  await siteDay(BASELINE_START, 200);
+  await siteDay(RECENT_START, 10);
+  await testDb.client.execute({
+    sql: `INSERT INTO ga4_daily_site (project_id, date, sessions, organic_sessions, key_events, organic_key_events)
+      VALUES ('project', ?, 200, 200, 0, 0), ('project', '2026-11-17', 20, 20, 0, 0)`,
+    args: [ga4BaselineDay],
+  });
+}
+
 describe("daily pulse coverage", () => {
   it("skips a site whose data starts inside the baseline, though its months were scanned", async () => {
     // Baklava Rehberi: scanned back to 2025-07, data from Nov 2.
@@ -116,15 +135,6 @@ describe("daily pulse coverage", () => {
 });
 
 describe("www and bare-host addresses", () => {
-  // Hava Temizleyiciler: Google moved the pages from the bare host to www.
-  async function movedPages() {
-    await siteDay("2026-09-01", 0);
-    for (const path of ["/", "/filtre"]) {
-      await pageDay(`https://hava.example${path}`, BASELINE_START, 40, 400);
-      await pageDay(`https://www.hava.example${path}`, RECENT_START, 10, 100);
-    }
-  }
-
   it("judges a page across both addresses and reports the move once", async () => {
     await movedPages();
 
@@ -215,16 +225,6 @@ describe("site clicks drop", () => {
 });
 
 describe("site clicks drop beside Analytics", () => {
-  async function bothDropped(ga4BaselineDay: string) {
-    await siteDay(BASELINE_START, 200);
-    await siteDay(RECENT_START, 10);
-    await testDb.client.execute({
-      sql: `INSERT INTO ga4_daily_site (project_id, date, sessions, organic_sessions, key_events, organic_key_events)
-        VALUES ('project', ?, 200, 200, 0, 0), ('project', '2026-11-17', 20, 20, 0, 0)`,
-      args: [ga4BaselineDay],
-    });
-  }
-
   it("names the other source's own dates when its window differs", async () => {
     // Analytics lags 2 days in Istanbul: its window ends Nov 18, a day later.
     await bothDropped("2026-10-15");

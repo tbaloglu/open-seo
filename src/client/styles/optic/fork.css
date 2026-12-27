@@ -1,0 +1,260 @@
+/* Styles for the screens this fork adds: the tracker's SERP history tabs,
+   Keyword Gap and Tasks. Kept apart so upstream merges leave them alone. */
+
+/* ═══════════════ Tracker: SERP history ═══════════════ */
+.o-area-rank-tracking .rt-serp-tabs {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.o-area-rank-tracking .rt-serp-tabs button {
+  white-space: nowrap;
+}
+.o-area-rank-tracking .rt-serp-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--o-ink-2);
+}
+.o-area-rank-tracking .rt-serp-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--o-gap);
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .o-area-rank-tracking .rt-serp-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.o-area-rank-tracking .rt-serp-note {
+  margin: 0;
+  padding: 0 var(--o-pad) 14px;
+  color: var(--o-ink-3);
+  font-size: var(--o-t-xs);
+  line-height: 18px;
+}
+.o-area-rank-tracking .rt-serp-rest {
+  padding-top: 14px;
+  box-shadow: inset 0 1px 0 var(--o-line);
+}
+.o-area-rank-tracking .rt-serp-rest ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+.o-area-rank-tracking .rt-serp-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--o-r-xs);
+  background: var(--o-hover);
+  color: var(--o-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.o-area-rank-tracking .rt-serp-badge[data-tone="up"] {
+  color: var(--o-good);
+}
+.o-area-rank-tracking .rt-serp-badge[data-tone="down"] {
+  color: var(--o-warn);
+}
+.o-area-rank-tracking .rt-serp-site {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.o-area-rank-tracking .rt-serp-site > span:not(.rt-serp-badge) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.o-area-rank-tracking .rt-serp-site[data-own] {
+  font-weight: 600;
+}
+.o-area-rank-tracking .rt-serp-move {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--o-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.o-area-rank-tracking .rt-serp-move i {
+  margin-right: 6px;
+  font-style: normal;
+}
+.o-area-rank-tracking .rt-serp-move b {
+  color: var(--o-ink);
+  font-weight: 600;
+}
+.o-area-rank-tracking .rt-serp-move[data-tone="up"] b,
+.o-area-rank-tracking .rt-serp-set [data-tone="up"] i {
+  color: var(--o-good);
+}
+.o-area-rank-tracking .rt-serp-move[data-tone="down"] b,
+.o-area-rank-tracking .rt-serp-set [data-tone="down"] i {
+  color: var(--o-warn);
+}
+.o-area-rank-tracking .rt-serp-set li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 20px;
+}
+.o-area-rank-tracking .rt-serp-set li > span:first-of-type {
+  overflow-wrap: anywhere;
+}
+.o-area-rank-tracking .rt-serp-set i {
+  flex: none;
+  font-style: normal;
+  font-weight: 600;
+}
+/* What changed: a cell lists several sites or questions, so rows grow. */
+.o-area-rank-tracking .rt-serp-changes .o-tbody .o-row {
+  height: auto;
+  min-height: var(--o-row);
+  align-items: start;
+}
+.o-area-rank-tracking .rt-serp-changes .o-tbody .o-cell {
+  padding-block: 10px;
+  white-space: normal;
+}
+.o-area-rank-tracking .rt-serp-changes .o-tbody .o-cell.o-pin {
+  align-items: start;
+}
+.o-area-rank-tracking .rt-serp-history {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 70vh;
+  margin: 0 -24px -24px;
+  padding-bottom: 24px;
+  overflow-y: auto;
+}
+.o-area-rank-tracking .rt-serp-history .o-tbl {
+  flex: none;
+}
+.o-area-rank-tracking .rt-serp-history .o-thead,
+.o-area-rank-tracking .rt-serp-history .o-thead .o-th {
+  height: 52px;
+}
+.o-area-rank-tracking .rt-serp-history .rt-serp-note {
+  padding-block: 0;
+}
+.o-area-rank-tracking .rt-serp-check {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+}
+.o-area-rank-tracking .rt-serp-check .rt-link[aria-pressed="true"] {
+  color: var(--o-ink);
+  font-weight: 600;
+}
+
+/* ═══════════════ Tasks ═══════════════ */
+.o-area-tasks {
+  height: 100%;
+  min-height: 0;
+}
+.o-area-tasks .tk-task {
+  display: grid;
+  gap: 10px;
+  padding: 16px var(--o-pad);
+}
+.o-area-tasks .tk-task + .tk-task,
+.o-area-tasks .o-res-head + .tk-task {
+  box-shadow: inset 0 1px 0 var(--o-line);
+}
+.o-area-tasks .tk-task-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.o-area-tasks .tk-task h3 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.o-area-tasks .tk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--o-ink-3);
+  font-size: var(--o-t-xs);
+}
+.o-area-tasks .tk-meta [data-priority="high"] {
+  color: var(--o-bad);
+  font-weight: 600;
+}
+.o-area-tasks .tk-meta [data-priority="medium"] {
+  color: var(--o-warn);
+  font-weight: 600;
+}
+.o-area-tasks .tk-text {
+  margin: 0;
+  max-width: 80ch;
+  color: var(--o-ink-2);
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.o-area-tasks .tk-detail {
+  display: grid;
+  gap: 4px;
+}
+.o-area-tasks .tk-detail > b {
+  color: var(--o-ink-3);
+  font-size: var(--o-t-xs);
+  font-weight: 500;
+}
+.o-area-tasks .tk-details {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.o-area-tasks .tk-details .tk-detail,
+.o-area-tasks .tk-details form {
+  width: 100%;
+}
+.o-area-tasks .tk-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--o-accent-text);
+  overflow-wrap: anywhere;
+}
+.o-area-tasks .tk-link:hover {
+  text-decoration: underline;
+}
+
+/* ═══════════════ Keyword Gap ═══════════════ */
+.o-area-gap {
+  height: 100%;
+  min-height: 0;
+}
+.o-area-gap .kg-summary .o-metrics {
+  margin: 0;
+  padding: 0 var(--o-pad);
+}
+.o-area-gap .kg-note {
+  margin: 0;
+  padding: 12px var(--o-pad) 16px;
+  color: var(--o-ink-3);
+  font-size: var(--o-t-xs);
+  line-height: 18px;
+}
+.o-area-gap .kg-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  color: var(--o-ink-2);
+}
+.o-area-gap .kg-page:hover {
+  color: var(--o-accent-text);
+}

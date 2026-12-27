@@ -1,5 +1,5 @@
 import { Ga4ConnectionRepository } from "@/server/features/ga4/repositories/Ga4ConnectionRepository";
-import { ga4DateInTimeZone } from "@/server/features/ga4/services/Ga4Dates";
+import { dateInTimeZone } from "@/server/features/analytics/analyticsDates";
 import {
   normalizeGa4Response,
   type Ga4Quota,
@@ -383,7 +383,7 @@ export async function fetchPeriod(
     return { rows: result.rows, pauseSeconds: pauseFor(result.quota) };
   }
 
-  const floor = archiveFloor(ga4DateInTimeZone(now, GSC_TIME_ZONE));
+  const floor = archiveFloor(dateInTimeZone(now, GSC_TIME_ZONE));
   if (fetch.source === "gsc_query_page" && `${fetch.month}-01` < floor) {
     return { rows: 0, pauseSeconds: 0 };
   }

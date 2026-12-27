@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- rank check workflow lifecycle: prepare, execute, finalize, and failure handling */
 import {
   WorkflowEntrypoint,
   type WorkflowEvent,
@@ -12,7 +13,12 @@ import {
 } from "@/server/billing/subscription";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import { failRunIfActive } from "@/server/features/rank-tracking/services/rankCheckRunGuards";
-import { runQueuedCheck } from "@/server/workflows/rankCheckPaths";
+import {
+  runQueuedCheck,
+  SINGLE_ATTEMPT_STEP_CONFIG,
+  type CloroHoldLedger,
+  type CheckContext,
+} from "@/server/workflows/rankCheckPaths";
 import {
   READ_WINDOW_MS,
   retryRankChecks,
@@ -20,14 +26,21 @@ import {
 import { resolveRunGotoUrls } from "@/server/workflows/rankCheckGotoUrls";
 import { pgStep } from "@/server/workflows/pgStep";
 import { createDataforseoClient } from "@/server/lib/dataforseo";
+import { settleCloroHold } from "@/server/lib/cloro/metered";
+import {
+  chooseSerpProvider,
+  quoteRankCheck,
+  type SerpProvider,
+} from "@/server/lib/serp-provider";
 import { captureServerEvent } from "@/server/lib/posthog";
 import { sendCreditsExhaustedEvent } from "@/server/email/onboarding-drip";
 import { describeError } from "@/server/lib/errors";
 import {
-  estimateRankCheckCredits,
   RANK_CHECK_DELAYED_ERROR,
+  RANK_CHECK_PROVIDER_ERROR,
   rankCheckCostApprovalError,
 } from "@/shared/rank-tracking";
+import { failRunOnUnsupportedLocation } from "@/server/workflows/rankCheckLocation";
 import { isHostedServerAuthMode } from "@/server/lib/runtime-env";
 import { isErrorCode } from "@/shared/error-codes";
 
@@ -53,19 +66,11 @@ interface RankCheckParams {
   serpDepth: number;
   trigger: "manual" | "scheduled";
   keywordIds?: string[];
+  serpProvider?: SerpProvider;
   maxCostCredits?: number;
 }
 
-async function prepareRankCheckKeywords(input: {
-  runId: string;
-  configId: string;
-  billingCustomer: BillingCustomerContext;
-  devices: RankCheckParams["devices"];
-  serpDepth: number;
-  trigger: RankCheckParams["trigger"];
-  keywordIds?: string[];
-  maxCostCredits?: number;
-}) {
+async function prepareRankCheckKeywords(input: RankCheckParams) {
   // If stale-cleanup marked our run failed before we got here, bail out
   // rather than resurrecting a superseded run.
   const started = await RankTrackingRepository.updateRun(input.runId, {
@@ -90,10 +95,17 @@ async function prepareRankCheckKeywords(input: {
     throw new NonRetryableError("No keywords to track");
   }
 
-  const { costCredits } = estimateRankCheckCredits(
+  // A manual approval already selected its provider. Unquoted runs route here.
+  const serpProvider =
+    input.serpProvider ??
+    (await chooseSerpProvider({
+      locationCode: input.locationCode,
+      depth: input.serpDepth,
+    }));
+  const { costCredits } = quoteRankCheck(
+    serpProvider,
     trackingKeywords.map((kw) => kw.keyword),
-    input.devices,
-    input.serpDepth,
+    input,
   );
   if (input.maxCostCredits != null && costCredits > input.maxCostCredits) {
     throw new NonRetryableError(
@@ -131,6 +143,7 @@ async function prepareRankCheckKeywords(input: {
       keyword: kw.keyword,
     })),
     readsEndAt: Date.now() + READ_WINDOW_MS,
+    serpProvider,
   };
 }
 
@@ -141,8 +154,10 @@ async function finalizeRankCheckRun(input: {
   billingCustomer: BillingCustomerContext;
   trigger: RankCheckParams["trigger"];
   devices: RankCheckParams["devices"];
+  serpProvider: SerpProvider;
   keywords: Array<{ id: string; keyword: string }>;
   batchError: string | null;
+  providerFailures: CheckContext["providerFailures"];
 }) {
   // If stale-cleanup already marked our run failed, don't overwrite that
   // decision with a completed status — a replacement run may already be
@@ -188,6 +203,14 @@ async function finalizeRankCheckRun(input: {
 
   const keywordsTotal = run.keywordsTotal || keywordsChecked;
   const isPartial = checkedByDevice.some((d) => d.count < keywordsTotal);
+  // A later read can recover a failed task, including a valid unranked result.
+  if (isPartial && input.providerFailures.size) {
+    for (const s of snapshots)
+      input.providerFailures.delete(`${s.trackingKeywordId}:${s.device}`);
+  }
+  const providerError = input.providerFailures.size
+    ? RANK_CHECK_PROVIDER_ERROR
+    : null;
 
   const status =
     keywordsChecked === 0 && keywordsTotal > 0 ? "failed" : "completed";
@@ -199,9 +222,10 @@ async function finalizeRankCheckRun(input: {
       : `${keywordsChecked} of ${keywordsTotal}`;
   const errorMessage =
     status === "failed"
-      ? (input.batchError ?? "No keywords could be checked.")
+      ? (providerError ?? input.batchError ?? "No keywords could be checked.")
       : isPartial
         ? [
+            providerError,
             `Checked ${checkedSummary} keyword(s).`,
             describeUnchecked(input.keywords, devices, snapshots),
           ]
@@ -226,13 +250,22 @@ async function finalizeRankCheckRun(input: {
   // before starting the workflow to prevent retry storms.
   if (status === "completed") await markConfigChecked();
 
+  // Count keyword/device pairs. A checked site outside the search depth
+  // has a snapshot with a null position. An unchecked pair has no snapshot.
+  const checks = {
+    ranked: snapshots.filter((s) => s.position !== null).length,
+    notFound: snapshots.filter((s) => s.position === null).length,
+    unchecked: keywordsTotal * devices.length - snapshots.length,
+  };
+
   // One-line summary per run, visible in Workers Logs.
   // Error text can echo vendor/user content — keep it one line and bounded.
   const errorSummary = errorMessage
     ? ` error="${errorMessage.replace(/\s+/g, " ").slice(0, 200)}"`
     : "";
   console.log(
-    `[rank-check] ${input.runId} ${status} org=${input.billingCustomer.organizationId} project=${input.projectId} trigger=${input.trigger} keywords=${keywordsChecked}/${keywordsTotal}${errorSummary}`,
+    `[rank-check] ${input.runId} ${status} org=${input.billingCustomer.organizationId} project=${input.projectId} trigger=${input.trigger} provider=${input.serpProvider} keywords=${keywordsChecked}/${keywordsTotal}${errorSummary}`,
+    checks,
   );
 
   await captureServerEvent({
@@ -244,6 +277,7 @@ async function finalizeRankCheckRun(input: {
       status,
       trigger: input.trigger,
       keywords_checked: keywordsChecked,
+      serp_provider: input.serpProvider,
     },
   });
 }
@@ -337,8 +371,6 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
       devices,
       serpDepth,
       trigger,
-      keywordIds,
-      maxCostCredits,
     } = event.payload;
 
     try {
@@ -360,6 +392,8 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
         return;
       }
 
+      if (await failRunOnUnsupportedLocation(step, event.payload)) return;
+
       console.log(
         `[rank-check] ${runId} starting (trigger=${trigger}, devices=${devices})`,
       );
@@ -368,29 +402,28 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
         step,
         "prepare",
         FREE_STEP_CONFIG,
-        async () =>
-          prepareRankCheckKeywords({
-            runId,
-            configId,
-            billingCustomer,
-            devices,
-            serpDepth,
-            trigger,
-            keywordIds,
-            maxCostCredits,
-          }),
+        () => prepareRankCheckKeywords(event.payload),
       );
 
       const keywords = prepareResult.keywords;
+      const serpProvider: SerpProvider =
+        prepareResult.serpProvider ?? "dataforseo";
       const client = createDataforseoClient(billingCustomer);
 
-      console.log(`[rank-check] ${runId} loaded ${keywords.length} keywords`);
+      console.log(
+        `[rank-check] ${runId} loaded ${keywords.length} keywords (provider=${serpProvider})`,
+      );
 
       let batchError: string | null = null;
+      const cloroHolds: CloroHoldLedger = { openHolds: [], chargedByHold: {} };
+      const providerFailures: CheckContext["providerFailures"] = new Map();
 
       try {
         const checkContext = {
-          client,
+          providerFailures,
+          billingCustomer,
+          serpProvider,
+          cloroLedger: cloroHolds,
           keywords,
           devices,
           serpDepth,
@@ -420,11 +453,27 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
         // persisted incrementally. Continue to finalization.
         batchError = error instanceof Error ? error.message : String(error);
         console.warn(`[rank-check] ${runId} partial failure: ${batchError}`);
+      } finally {
+        if (cloroHolds.openHolds.length > 0) {
+          await pgStep(step, "settle-cloro-holds", FREE_STEP_CONFIG, async () =>
+            Promise.all(
+              cloroHolds.openHolds.map((hold) =>
+                settleCloroHold(billingCustomer, hold, [
+                  cloroHolds.chargedByHold[hold.hold.lockId] ?? 0,
+                ]),
+              ),
+            ),
+          );
+        }
       }
 
       try {
-        await pgStep(step, "resolve-goto-urls", FREE_STEP_CONFIG, () =>
-          resolveRunGotoUrls(runId),
+        // Metered, so it runs once like the other paid steps.
+        await pgStep(
+          step,
+          "resolve-goto-urls",
+          SINGLE_ATTEMPT_STEP_CONFIG,
+          () => resolveRunGotoUrls(client, runId),
         );
       } catch (error) {
         // The positions are saved and the goto links still work, so this
@@ -442,8 +491,10 @@ export class RankCheckWorkflow extends WorkflowEntrypoint<
           billingCustomer,
           trigger,
           devices,
+          serpProvider,
           keywords,
           batchError,
+          providerFailures,
         }),
       );
     } catch (error) {

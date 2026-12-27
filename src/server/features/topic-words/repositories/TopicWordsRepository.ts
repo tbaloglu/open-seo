@@ -1,7 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { chunk } from "remeda";
 import { db } from "@/db";
-import type { runBatch } from "@/db/runBatch";
+import type { BatchStatement, runBatch } from "@/db/runBatch";
 import { projectTopicWords } from "@/db/schema";
 
 // Every query filters on `project_id`; callers authorize the project first.
@@ -28,7 +28,7 @@ function replaceWords(
   tx: Tx,
   projectId: string,
   words: string[],
-): Promise<unknown>[] {
+): BatchStatement[] {
   const rows = words.map((word, sortOrder) => ({ projectId, word, sortOrder }));
   return [
     tx

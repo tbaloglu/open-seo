@@ -3,8 +3,10 @@ import { apiKeyClient } from "@better-auth/api-key/client";
 import {
   genericOAuthClient,
   inferAdditionalFields,
+  lastLoginMethodClient,
   organizationClient,
 } from "better-auth/client/plugins";
+import { clearKeywordResultCache } from "@/client/features/keywords/keywordResultCache";
 import { clearLastProjectId } from "@/client/lib/active-project";
 import { captureClientEvent, resetAnalyticsUser } from "@/client/lib/posthog";
 import { userAdditionalFields } from "@/lib/auth-options";
@@ -22,6 +24,7 @@ export const authClient = createAuthClient({
     inferAdditionalFields({ user: userAdditionalFields }),
     // signIn.oauth2, for Sign in with ChatGPT (hosted only).
     genericOAuthClient(),
+    lastLoginMethodClient(),
   ],
 });
 
@@ -35,6 +38,7 @@ export function signOutAndRedirect() {
   // open the next account straight into the app shell, past the onboarding
   // gate in the app layout.
   clearLastProjectId();
+  void clearKeywordResultCache();
   void authClient.signOut({
     fetchOptions: {
       onSuccess: () => {

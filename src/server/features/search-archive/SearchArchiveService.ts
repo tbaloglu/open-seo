@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Ga4ConnectionRepository } from "@/server/features/ga4/repositories/Ga4ConnectionRepository";
-import { ga4DateInTimeZone } from "@/server/features/ga4/services/Ga4Dates";
+import { dateInTimeZone } from "@/server/features/analytics/analyticsDates";
 import { GscConnectionRepository } from "@/server/features/gsc/repositories/GscConnectionRepository";
 import { AppError, describeError } from "@/server/lib/errors";
 import {
@@ -53,7 +53,7 @@ async function plan(
   const notes: string[] = [];
   const fetches: ArchiveFetch[] = [];
   if (gsc) {
-    const today = ga4DateInTimeZone(now, GSC_TIME_ZONE);
+    const today = dateInTimeZone(now, GSC_TIME_ZONE);
     for (const source of ["gsc_site", "gsc_page"] as const) {
       fetches.push(
         ...planDailyFetches({
@@ -100,7 +100,7 @@ async function plan(
     notes.push("Search Console is not connected; skipped.");
   }
   if (ga4) {
-    const today = ga4DateInTimeZone(now, ga4.propertyTimeZone);
+    const today = dateInTimeZone(now, ga4.propertyTimeZone);
     for (const source of ["ga4_site", "ga4_page"] as const) {
       fetches.push(
         ...planDailyFetches({

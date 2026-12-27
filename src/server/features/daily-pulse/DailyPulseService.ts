@@ -1,4 +1,4 @@
-import { ga4DateInTimeZone } from "@/server/features/ga4/services/Ga4Dates";
+import { dateInTimeZone } from "@/server/features/analytics/analyticsDates";
 import { SeoTaskRepository } from "@/server/features/seo-tasks/repositories/SeoTaskRepository";
 import { SeoTaskService } from "@/server/features/seo-tasks/services/SeoTaskService";
 import type { SeoTask } from "@/shared/seo-tasks";
@@ -117,7 +117,7 @@ async function recordAlerts(projectId: string, now: Date = new Date()) {
     }
   }
 
-  const day = ga4DateInTimeZone(now, PULSE_TIME_ZONE).replaceAll("-", "");
+  const day = dateInTimeZone(now, PULSE_TIME_ZONE).replaceAll("-", "");
   const dayPrefix = `${CODE_PREFIX}${day}-`;
   let next =
     Math.max(

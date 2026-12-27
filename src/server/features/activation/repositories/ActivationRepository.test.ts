@@ -47,8 +47,23 @@ beforeEach(() => {
   );
 });
 
+it("only includes agent signups that have not finished onboarding", async () => {
+  state.database!.exec(`
+    CREATE TABLE user_signup_campaigns (user_id text PRIMARY KEY, entry text);
+    CREATE TABLE user_onboarding_answers (user_id text PRIMARY KEY, completed_at text);
+    INSERT INTO user_signup_campaigns VALUES ('alice', 'mcp'), ('bob', 'app');
+  `);
+  expect(await ActivationRepository.isNewAgentSignup("alice")).toBe(true);
+  expect(await ActivationRepository.isNewAgentSignup("bob")).toBe(false);
+  state.database!.exec(
+    "INSERT INTO user_onboarding_answers VALUES ('alice', CURRENT_TIMESTAMP)",
+  );
+  expect(await ActivationRepository.isNewAgentSignup("alice")).toBe(false);
+});
+
 describe("checklist persistence", () => {
   it("applies a person's skip and restore to every project in that workspace only", async () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- existing nested helper
     const skip = (projectId: string, dismissed: boolean) =>
       ActivationRepository.setStepDismissed({
         userId: "alice",

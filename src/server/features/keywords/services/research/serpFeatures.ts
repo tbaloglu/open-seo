@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { unwrapGoogleRedirect } from "@/server/lib/dataforseo/serp";
+import { unwrapGoogleRedirect } from "@/server/lib/dataforseo";
 
 // A feature row's content lives in DataForSEO's nested elements, whose shapes
 // vary by type: plain strings for searches, objects for the rest. Anything
@@ -66,31 +66,34 @@ const elementSource = (el: FeatureElement) => {
   return [site, el.title].filter(Boolean).join(": ");
 };
 
+/** Elements as `text`, each with its site when it names one. */
+function readElements(
+  elements: FeatureElement[] | null | undefined,
+  text: (el: FeatureElement) => string | null | undefined,
+) {
+  return (elements ?? []).map((el) => ({
+    value: text(el),
+    domain: typeof el === "string" ? null : (elementHost(el) ?? null),
+  }));
+}
+
 /** Each nested element as text, with its site when it names one. */
 function featureEntries(type: string, item: unknown) {
   const parsed = featureContentSchema.safeParse(item);
   if (!parsed.success) return [];
   const { items, references } = parsed.data;
-  const read = (
-    elements: FeatureElement[] | null | undefined,
-    text: (el: FeatureElement) => string | null | undefined,
-  ) =>
-    (elements ?? []).map((el) => ({
-      value: text(el),
-      domain: typeof el === "string" ? null : (elementHost(el) ?? null),
-    }));
   switch (type) {
     case "people_also_ask":
     case "related_searches":
     case "people_also_search":
-      return read(items, elementTitle);
+      return readElements(items, elementTitle);
     case "compare_sites":
-      return read(items, elementSite);
+      return readElements(items, elementSite);
     case "video":
     case "short_videos":
-      return read(items, elementSource);
+      return readElements(items, elementSource);
     case "ai_overview":
-      return read(
+      return readElements(
         [
           ...(references ?? []),
           ...(items ?? []).flatMap((el) => {

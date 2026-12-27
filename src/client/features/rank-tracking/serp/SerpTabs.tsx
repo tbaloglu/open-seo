@@ -1,43 +1,33 @@
-import { DataTableTabs } from "@/client/components/table/DataTableToolbar";
-import { TabsTrigger } from "@/client/components/ui/tabs";
+import { Seg } from "@/client/components/optic";
+import type { RankTrackingDetailSearch } from "@/types/schemas/rank-tracking-search";
 import { SerpChangesTab } from "./SerpChangesTab";
 import { SerpCompetitorsTab } from "./SerpCompetitorsTab";
 import { SerpQuestionsTab } from "./SerpQuestionsTab";
 import type { SerpTrackerProps } from "./serpParts";
 
-const TABS = [
-  { value: "keywords", label: "Keywords" },
-  { value: "competitors", label: "Competitors" },
-  { value: "changes", label: "What changed" },
-  { value: "questions", label: "Questions & sources" },
-] as const;
+type SerpTabValue = NonNullable<RankTrackingDetailSearch["tab"]>;
 
-type Tab = (typeof TABS)[number]["value"];
-type SerpTabValue = Exclude<Tab, "keywords">;
-
-/** The tab row under the tracker header, kept in the URL. */
-export function RankTrackingTabs({
+/** The tracker's views, kept in the URL: keywords, then the saved SERPs. */
+export function TrackerTabs({
   tab,
   onTabChange,
 }: {
-  tab: Tab;
-  onTabChange: (tab: Tab) => void;
+  tab: SerpTabValue | undefined;
+  onTabChange: (tab: SerpTabValue | undefined) => void;
 }) {
   return (
-    <div className="border-t border-border">
-      <DataTableTabs
-        value={tab}
-        onValueChange={(value) => {
-          const next = TABS.find((item) => item.value === value);
-          if (next) onTabChange(next.value);
-        }}
-      >
-        {TABS.map((item) => (
-          <TabsTrigger key={item.value} value={item.value}>
-            {item.label}
-          </TabsTrigger>
-        ))}
-      </DataTableTabs>
+    <div className="rt-serp-tabs">
+      <Seg
+        label="Tracker view"
+        value={tab ?? "keywords"}
+        onChange={(next) => onTabChange(next === "keywords" ? undefined : next)}
+        options={[
+          { value: "keywords", label: "Keywords" },
+          { value: "competitors", label: "Competitors" },
+          { value: "changes", label: "What changed" },
+          { value: "questions", label: "Questions & sources" },
+        ]}
+      />
     </div>
   );
 }

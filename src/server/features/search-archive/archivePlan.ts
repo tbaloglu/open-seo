@@ -1,4 +1,4 @@
-import { ga4DateInTimeZone } from "@/server/features/ga4/services/Ga4Dates";
+import { dateInTimeZone } from "@/server/features/analytics/analyticsDates";
 
 // Which months the search archive job fetches, and from which day. Pure date
 // math over YYYY-MM-DD strings, so the rules are testable without Google.
@@ -134,7 +134,7 @@ export function planDailyFetches(params: {
     if (period) {
       // Days read at least REVISION_DAYS after they happened are final.
       const finalAtFetch = addDays(
-        ga4DateInTimeZone(new Date(period.fetchedAt), timeZone),
+        dateInTimeZone(new Date(period.fetchedAt), timeZone),
         -REVISION_DAYS,
       );
       const resume = addDays(

@@ -20,3 +20,17 @@ export function countNonSeedKeywords(
   const normalizedSeed = lowercaseKeyword(seedKeyword.trim(), languageCode);
   return rows.filter((row) => row.keyword !== normalizedSeed).length;
 }
+
+export function partialResult(
+  error: unknown,
+  source: "suggestions" | "ideas",
+  rows: EnrichedKeyword[],
+) {
+  if (
+    !rows.length ||
+    !(error instanceof Error) ||
+    error.name !== "DataForSEOTimeoutError"
+  )
+    throw error;
+  return { rows, source, usedFallback: false, partial: true };
+}

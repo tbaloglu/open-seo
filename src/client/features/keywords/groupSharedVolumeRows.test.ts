@@ -28,7 +28,7 @@ describe("groupSharedVolumeRows", () => {
       row({ keyword: "caregiver", keywordDifficulty: 45 }),
     ];
 
-    const grouped = groupSharedVolumeRows(rows, undefined, true);
+    const grouped = groupSharedVolumeRows(rows, undefined, true, "en");
 
     expect(grouped.map((r) => r.keyword)).toEqual([
       "caregiving",
@@ -41,7 +41,7 @@ describe("groupSharedVolumeRows", () => {
     });
     expect(grouped[0].parentKeyword).toBeNull();
     expect(grouped[2].parentKeyword).toBeNull();
-    const ungrouped = groupSharedVolumeRows(rows, "caregiver", false);
+    const ungrouped = groupSharedVolumeRows(rows, "caregiver", false, "en");
     expect(ungrouped).toEqual(
       rows.map((keyword) => ({ ...keyword, parentKeyword: null })),
     );
@@ -53,7 +53,12 @@ describe("groupSharedVolumeRows", () => {
       row({ keyword: "caregiving" }),
     ];
 
-    const [group, child] = groupSharedVolumeRows(rows, " Caregiving", true);
+    const [group, child] = groupSharedVolumeRows(
+      rows,
+      " Caregiving",
+      true,
+      "en",
+    );
 
     expect(group.keyword).toBe("caregiving");
     expect(child).toEqual({
@@ -71,6 +76,6 @@ describe("groupSharedVolumeRows", () => {
       row({ keyword: "d", searchVolume: 90 }),
     ];
 
-    expect(groupSharedVolumeRows(rows, undefined, true)).toHaveLength(4);
+    expect(groupSharedVolumeRows(rows, undefined, true, "en")).toHaveLength(4);
   });
 });

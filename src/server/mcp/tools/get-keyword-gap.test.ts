@@ -4,7 +4,7 @@ import { getKeywordGapTool } from "./get-keyword-gap";
 import { makeToolContext } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   hasGoogleOAuthConfig: vi.fn(),
   getPerformance: vi.fn(),
   rankedKeywords: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock("@/server/features/google/oauth-config", () => ({
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock("@/server/features/gsc/services/GscService", () => ({
@@ -83,7 +83,7 @@ const run = (competitorDomain = "rakip.com") =>
 
 describe("get_keyword_gap", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({
+    mocks.getAccessibleProject.mockResolvedValue({
       id: "project_1",
       locationCode: 2792,
       languageCode: "tr",
@@ -313,11 +313,11 @@ describe("get_keyword_gap", () => {
   });
 
   it("rejects a project outside the caller's organization", async () => {
-    mocks.getProjectForOrganization.mockResolvedValue(null);
+    mocks.getAccessibleProject.mockResolvedValue(null);
 
-    await expect(run()).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(mocks.getProjectForOrganization).toHaveBeenCalledWith(
-      "org_123",
+    await expect(run()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.getAccessibleProject).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org_123" }),
       "project_1",
     );
     expect(mocks.getPerformance).not.toHaveBeenCalled();

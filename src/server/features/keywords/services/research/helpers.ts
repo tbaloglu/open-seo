@@ -1,12 +1,7 @@
-import { lowercaseKeyword } from "@/shared/text-match";
+import { normalizeKeyword } from "@/shared/keyword-text";
 import type { KeywordIntent, KeywordResearchRow } from "@/types/keywords";
 
 export type EnrichedKeyword = KeywordResearchRow;
-
-/** Trimmed and lower-cased in the search language ("tr": İstanbul → istanbul). */
-export function normalizeKeyword(input: string, languageCode: string): string {
-  return lowercaseKeyword(input.trim(), languageCode);
-}
 
 /**
  * Alternates rows from two sources into one list, deduping by keyword, so a
@@ -41,4 +36,12 @@ export function normalizeIntent(raw: string | null | undefined): KeywordIntent {
   if (value.includes("transact")) return "transactional";
   if (value.includes("navig")) return "navigational";
   return "unknown";
+}
+
+/** The keywords as the market's language writes them, without blanks or repeats. */
+export function uniqueNormalized(keywords: string[], languageCode: string) {
+  const normalized = keywords.map((keyword) =>
+    normalizeKeyword(keyword, languageCode),
+  );
+  return [...new Set(normalized)].filter((keyword) => keyword.length > 0);
 }

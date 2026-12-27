@@ -67,13 +67,14 @@ describe("syncTopicField", () => {
   });
 });
 
+const canSave = (text: string, saved: string[]) =>
+  topicDraftState(text, saved, null).canSave;
+
 describe("topicDraftState", () => {
   it("offers save only for a valid list that differs from the saved one", () => {
-    const state = (text: string, saved: string[]) =>
-      topicDraftState(text, saved, null).canSave;
-    expect(state("turşu, jar", ["turşu", "jar"])).toBe(false);
-    expect(state("turşu, brine", ["turşu"])).toBe(true);
-    expect(state("a".repeat(41), [])).toBe(false);
+    expect(canSave("turşu, jar", ["turşu", "jar"])).toBe(false);
+    expect(canSave("turşu, brine", ["turşu"])).toBe(true);
+    expect(canSave("a".repeat(41), [])).toBe(false);
   });
 
   it("compares word by word, not as joined text", () => {

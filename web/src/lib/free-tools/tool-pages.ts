@@ -23,7 +23,11 @@ export const freeTools = {
     shortDescription:
       "Domain rank, referring domains, and the top backlinks pointing at any site.",
     featureHref: "/features/backlink-checker",
-    related: ["spam-score-checker", "website-traffic-checker"],
+    related: [
+      "spam-score-checker",
+      "domain-age-checker",
+      "website-traffic-checker",
+    ],
   },
   "competitor-keyword-finder": {
     slug: "competitor-keyword-finder",
@@ -41,9 +45,9 @@ export const freeTools = {
   "keyword-generator": {
     slug: "keyword-generator",
     path: FREE_TOOL_PATHS["keyword-generator"],
-    name: "Keyword Generator",
+    name: "Keyword Research Tool",
     shortDescription:
-      "Turn a topic into keyword ideas with search volume and difficulty estimates.",
+      "Check search volume and difficulty for your keyword and up to 20 related ideas.",
     featureHref: "/features/keyword-research",
     related: [
       "competitor-keyword-finder",
@@ -62,6 +66,7 @@ export const freeTools = {
       "competitor-analysis",
       "competitor-keyword-finder",
       "backlink-checker",
+      "domain-age-checker",
     ],
   },
   "competitor-analysis": {
@@ -85,6 +90,19 @@ export const freeTools = {
       "A domain's backlink spam score and the spammiest links pointing at it.",
     featureHref: "/features/backlink-checker",
     related: ["backlink-checker", "domain-age-checker"],
+  },
+  "da-pa-checker": {
+    slug: "da-pa-checker",
+    path: FREE_TOOL_PATHS["da-pa-checker"],
+    name: "DA PA Checker",
+    shortDescription:
+      "Check the backlink strength of a domain and a single page side by side.",
+    featureHref: "/features/backlink-checker",
+    related: [
+      "backlink-checker",
+      "spam-score-checker",
+      "website-traffic-checker",
+    ],
   },
   "domain-age-checker": {
     slug: "domain-age-checker",

@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MapPin, Search, X } from "lucide-react";
-import { Badge } from "@/client/components/ui/badge";
-import { Button } from "@/client/components/ui/button";
+import { MapPinIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { Spinner } from "@/client/components/optic";
 import {
   Combobox,
   ComboboxContent,
@@ -11,10 +10,8 @@ import {
   ComboboxItem,
   ComboboxList,
   ComboboxTrigger,
-  useComboboxAnchor,
 } from "@/client/components/ui/combobox";
 import { InputGroupAddon } from "@/client/components/ui/input-group";
-import { Spinner } from "@/client/components/ui/spinner";
 import { searchSerpLocations } from "@/serverFunctions/serp-locations";
 import { formatLocationLabel } from "@/shared/keyword-locations";
 import type { SerpLocationResult } from "@/server/lib/dataforseo/serp-locations";
@@ -28,9 +25,6 @@ type Props = {
   onChange: (locationName: string | undefined) => void;
   /** ISO 3166-1 alpha-2 country code, e.g. "us". */
   countryCode: string;
-  placeholder?: string;
-  id?: string;
-  invalid?: boolean;
 };
 
 function useDebounce<T>(value: T, delayMs: number): T {
@@ -42,7 +36,7 @@ function useDebounce<T>(value: T, delayMs: number): T {
   return debounced;
 }
 
-function useSerpLocationSearch(countryCode: string) {
+export function useSerpLocationSearch(countryCode: string) {
   const [query, setQuery] = useState("");
   const trimmed = query.trim();
   const debounced = useDebounce(trimmed, 350);
@@ -67,100 +61,60 @@ function useSerpLocationSearch(countryCode: string) {
         ? "Unable to load locations"
         : `No locations found for "${trimmed}"`;
 
-  return { setQuery, searching, results, emptyMessage };
+  return { query, setQuery, searching, results, emptyMessage };
 }
 
-function selectedItem(value: string | undefined): LocationItem | null {
-  return value
-    ? { locationName: value, displayLabel: formatLocationLabel(value) }
-    : null;
+export function selectedItem(locationName: string): LocationItem {
+  return { locationName, displayLabel: formatLocationLabel(locationName) };
 }
 
-function LocationResults() {
+export function LocationResults({ tracked }: { tracked?: Set<string> }) {
   return (
     <ComboboxList>
-      {(item: LocationItem) => (
-        <ComboboxItem key={item.locationName} value={item}>
-          <span className="truncate">{item.displayLabel}</span>
-          {item.locationType ? (
-            <Badge variant="secondary" size="sm" className="ml-auto">
-              {item.locationType}
-            </Badge>
-          ) : null}
-        </ComboboxItem>
-      )}
+      {(item: LocationItem) => {
+        const disabled = tracked?.has(item.locationName);
+        const detail = disabled ? "Already tracked" : item.locationType;
+        return (
+          <ComboboxItem
+            key={item.locationName}
+            value={item}
+            disabled={disabled}
+          >
+            <span className="truncate" title={item.displayLabel}>
+              {tracked
+                ? formatLocationLabel(item.locationName, 2)
+                : item.displayLabel}
+            </span>
+            {detail ? (
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                {detail}
+              </span>
+            ) : null}
+          </ComboboxItem>
+        );
+      }}
     </ComboboxList>
   );
 }
 
-/** Searches the cities, counties and regions of one country. */
-export function SerpLocationCombobox({
-  value,
-  onChange,
-  countryCode,
-  placeholder = "Search cities...",
-  id,
-  invalid,
-}: Props) {
-  // The list lines up with the whole field, not only the text input.
-  const anchor = useComboboxAnchor();
-  const { setQuery, searching, results, emptyMessage } =
-    useSerpLocationSearch(countryCode);
-
-  return (
-    <Combobox
-      items={results}
-      value={selectedItem(value)}
-      // The server already matched the query.
-      filter={null}
-      itemToStringLabel={(item: LocationItem) => item.displayLabel}
-      isItemEqualToValue={(item, current) =>
-        item.locationName === current.locationName
-      }
-      onValueChange={(item) => {
-        setQuery("");
-        onChange(item?.locationName);
-      }}
-      // A closed list drops its search, so the next open starts fresh.
-      onOpenChange={(open) => {
-        if (!open) setQuery("");
-      }}
-      onInputValueChange={(text, { reason }) => {
-        if (reason !== "input-change") return;
-        setQuery(text);
-        if (!text.trim()) onChange(undefined);
-      }}
-    >
-      <div ref={anchor}>
-        <ComboboxInput
-          id={id}
-          aria-invalid={invalid || undefined}
-          className="w-full"
-          placeholder={placeholder}
-          showTrigger={false}
-        >
-          <InputGroupAddon align="inline-start">
-            {searching ? <Spinner /> : <MapPin />}
-          </InputGroupAddon>
-        </ComboboxInput>
-      </div>
-      {/* Full labels such as "Orange County, California, United States" are
-          wider than a compact field, so the list sizes to its content. */}
-      <ComboboxContent anchor={anchor} className="w-max">
-        <ComboboxEmpty>{emptyMessage}</ComboboxEmpty>
-        <LocationResults />
-      </ComboboxContent>
-    </Combobox>
-  );
-}
-
-/** `SerpLocationCombobox` as a compact button, with its search inside the list. */
+/**
+ * A compact button that searches the cities, counties and regions of one
+ * country, with its search inside the list.
+ */
 export function SerpLocationChip({
   value,
   onChange,
   countryCode,
   label,
-}: Pick<Props, "value" | "onChange" | "countryCode"> & { label: string }) {
+  trigger,
+  renderClear,
+}: Props & {
+  label: string;
+  /** The trigger element. */
+  trigger: ReactElement;
+  /** The clear control shown while a location is chosen. */
+  renderClear: (props: { onClick: () => void; label: string }) => ReactNode;
+}) {
   const { setQuery, searching, results, emptyMessage } =
     useSerpLocationSearch(countryCode);
 
@@ -168,7 +122,7 @@ export function SerpLocationChip({
     <div className="flex min-w-0">
       <Combobox
         items={results}
-        value={selectedItem(value)}
+        value={value ? selectedItem(value) : null}
         // The server already matched the query.
         filter={null}
         itemToStringLabel={(item: LocationItem) => item.displayLabel}
@@ -189,14 +143,9 @@ export function SerpLocationChip({
       >
         <ComboboxTrigger
           aria-label={value ? `${label}: ${formatLocationLabel(value)}` : label}
-          render={
-            <Button
-              variant="outline"
-              className={`min-w-0 font-normal focus-visible:z-10 ${value ? "rounded-r-none" : ""}`}
-            />
-          }
+          render={trigger}
         >
-          <MapPin />
+          <MapPinIcon />
           <span className="max-w-40 truncate">
             {value ? formatLocationLabel(value, 2) : label}
           </span>
@@ -208,24 +157,23 @@ export function SerpLocationChip({
             aria-label={`Search ${label.toLowerCase()}`}
           >
             <InputGroupAddon>
-              {searching ? <Spinner /> : <Search />}
+              {searching ? (
+                <Spinner label="Loading" />
+              ) : (
+                <MagnifyingGlassIcon />
+              )}
             </InputGroupAddon>
           </ComboboxInput>
           <ComboboxEmpty>{emptyMessage}</ComboboxEmpty>
           <LocationResults />
         </ComboboxContent>
       </Combobox>
-      {value ? (
-        <Button
-          variant="outline"
-          size="icon"
-          className="-ml-px rounded-l-none focus-visible:z-10"
-          aria-label={`Clear ${label.toLowerCase()}`}
-          onClick={() => onChange(undefined)}
-        >
-          <X />
-        </Button>
-      ) : null}
+      {value
+        ? renderClear({
+            onClick: () => onChange(undefined),
+            label: `Clear ${label.toLowerCase()}`,
+          })
+        : null}
     </div>
   );
 }

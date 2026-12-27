@@ -10,7 +10,7 @@ import {
   loadAiPageResults,
 } from "./aiVisibilityResults";
 import { exportAiData } from "./aiVisibilityExport";
-import { loadAiTrend } from "./aiVisibilityTrend";
+import { loadAiTrend, loadAiTrendBreakdown } from "./aiVisibilityTrend";
 import {
   listAiResearchKeywords,
   researchAiPrompts,
@@ -27,7 +27,7 @@ export const AiVisibilityService = {
   getResearchSetup: async (input: { projectId: string }) =>
     (await import("./aiResearchKeywords")).getAiResearchSetup(input.projectId),
   startResearchSetup: async (
-    input: { projectId: string },
+    input: { projectId: string; website?: string },
     billing: BillingCustomerContext,
     options?: { runSeededTracking?: boolean },
   ) =>
@@ -49,6 +49,7 @@ export const AiVisibilityService = {
   getPageResults: loadAiPageResults,
   getSources: loadAiSources,
   getTrend: loadAiTrend,
+  getTrendBreakdown: loadAiTrendBreakdown,
   getAnswer: loadAiAnswer,
   exportData: exportAiData,
 };

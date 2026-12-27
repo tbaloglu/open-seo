@@ -135,6 +135,16 @@ const periods = async () =>
     )
   ).rows;
 
+const novemberRows = (dataset: "gsc_ai_pages" | "gsc_pages") =>
+  SearchArchiveService.readArchive({
+    projectId: "project",
+    dataset,
+    startDate: "2026-11-01",
+    endDate: "2026-11-30",
+    limit: 10,
+    offset: 0,
+  });
+
 describe("search archive fetch", () => {
   it("replaces a re-fetched window: revised rows update, dropped rows go", async () => {
     mocks.getPerformance.mockResolvedValueOnce({
@@ -342,19 +352,10 @@ describe("Google's AI features", () => {
     expect(mocks.getPerformance).toHaveBeenCalledWith(
       expect.objectContaining({ scope: "generativeAi" }),
     );
-    const read = (dataset: "gsc_ai_pages" | "gsc_pages") =>
-      SearchArchiveService.readArchive({
-        projectId: "project",
-        dataset,
-        startDate: "2026-11-01",
-        endDate: "2026-11-30",
-        limit: 10,
-        offset: 0,
-      });
-    expect(await read("gsc_ai_pages")).toEqual([
+    expect(await novemberRows("gsc_ai_pages")).toEqual([
       { page: "https://a.com/", clicks: 2, impressions: 40 },
     ]);
-    expect(await read("gsc_pages")).toEqual([]);
+    expect(await novemberRows("gsc_pages")).toEqual([]);
   });
 
   it("reads their whole history in a project that only gets incremental runs", async () => {

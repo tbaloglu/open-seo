@@ -8,15 +8,16 @@ import {
   vi,
 } from "vitest";
 import { getDailyPulseTool } from "@/server/mcp/tools/daily-pulse-tools";
+import type { ToolContext } from "@/server/mcp/context";
 import { makeToolContext } from "@/server/mcp/tools/tool-test-support";
 import { DailyPulseService } from "./DailyPulseService";
 
-const { testDb, getProjectForOrganization } = await vi.hoisted(async () => {
+const { testDb, getAccessibleProject } = await vi.hoisted(async () => {
   const { createAiVisibilityTestDb } =
     await import("@/server/features/ai-visibility/aiVisibilityTestDb");
   return {
     testDb: await createAiVisibilityTestDb(),
-    getProjectForOrganization: vi.fn(),
+    getAccessibleProject: vi.fn(),
   };
 });
 
@@ -27,7 +28,7 @@ vi.mock("@/db/runBatch", () => ({
   DB_BATCH_SIZE: 100,
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
-  ProjectService: { getProjectForOrganization },
+  ProjectService: { getAccessibleProject },
 }));
 
 // Nov 20 in Pacific Time and Istanbul. The latest complete Search Console day
@@ -125,8 +126,8 @@ beforeEach(async () => {
     INSERT INTO gsc_daily_site (project_id, date, device, clicks, impressions, ctr, position)
       VALUES ('project', '2026-09-01', 'MOBILE', 0, 1, 0, 9);
   `);
-  getProjectForOrganization.mockImplementation(
-    async (organizationId: string, projectId: string) =>
+  getAccessibleProject.mockImplementation(
+    async ({ organizationId }: ToolContext["auth"], projectId: string) =>
       organizationId === "organization" && projectId === "project"
         ? { id: projectId, organizationId }
         : null,
@@ -402,7 +403,7 @@ describe("get_daily_pulse", () => {
     ]);
     await expect(
       getDailyPulseTool.handler({ projectId: "other" }, context),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("rejects a date that does not exist", () => {

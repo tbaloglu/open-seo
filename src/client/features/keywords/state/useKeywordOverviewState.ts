@@ -2,10 +2,12 @@ import { useMemo } from "react";
 import type { KeywordMode } from "@/client/features/keywords/keywordResearchTypes";
 import type { KeywordResearchRow } from "@/types/keywords";
 import { hasKeywordWildcard } from "@/shared/keyword-wildcard";
+import { normalizeKeyword } from "@/shared/keyword-text";
 
 export function useKeywordOverviewState({
   rows,
   searchedKeyword,
+  languageCode,
   selectedKeyword,
   hasSearched,
   isLoading,
@@ -14,6 +16,7 @@ export function useKeywordOverviewState({
 }: {
   rows: KeywordResearchRow[];
   searchedKeyword: string;
+  languageCode: string;
   selectedKeyword: KeywordResearchRow | null;
   hasSearched: boolean;
   isLoading: boolean;
@@ -21,12 +24,12 @@ export function useKeywordOverviewState({
   keywordMode: KeywordMode;
 }) {
   const hasExactMatchInResults = useMemo(() => {
-    const normalizedSeed = searchedKeyword.trim().toLowerCase();
+    const normalizedSeed = normalizeKeyword(searchedKeyword, languageCode);
     if (!normalizedSeed || rows.length === 0) return false;
     return rows.some(
-      (row) => row.keyword.trim().toLowerCase() === normalizedSeed,
+      (row) => normalizeKeyword(row.keyword, languageCode) === normalizedSeed,
     );
-  }, [rows, searchedKeyword]);
+  }, [rows, searchedKeyword, languageCode]);
 
   const showApproximateMatchNotice =
     hasSearched &&
@@ -41,13 +44,14 @@ export function useKeywordOverviewState({
   const overviewKeyword: KeywordResearchRow | null = useMemo(() => {
     if (selectedKeyword) return selectedKeyword;
     if (searchedKeyword && rows.length > 0) {
+      const typed = normalizeKeyword(searchedKeyword, languageCode);
       const seed = rows.find(
-        (row) => row.keyword.toLowerCase() === searchedKeyword.toLowerCase(),
+        (row) => normalizeKeyword(row.keyword, languageCode) === typed,
       );
       if (seed) return seed;
     }
     return rows.length > 0 ? rows[0] : null;
-  }, [selectedKeyword, searchedKeyword, rows]);
+  }, [selectedKeyword, searchedKeyword, rows, languageCode]);
 
   return { showApproximateMatchNotice, overviewKeyword };
 }

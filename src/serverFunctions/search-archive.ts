@@ -1,14 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { SearchArchiveService } from "@/server/features/search-archive/SearchArchiveService";
-import { requireProjectContext } from "@/serverFunctions/middleware";
+import {
+  requireProjectContext,
+  requireProjectRead,
+} from "@/serverFunctions/middleware";
 
 // The `projectId` in each validator is what triggers project authorization.
 
 const projectSchema = z.object({ projectId: z.string().min(1) });
 
 export const getSearchArchiveStatus = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(projectSchema)
   .handler(({ context }) => SearchArchiveService.getStatus(context.projectId));
 

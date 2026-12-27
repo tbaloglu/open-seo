@@ -1,5 +1,9 @@
 import { sort } from "remeda";
 import type { GscSearchAnalyticsRow } from "@/server/lib/gscClient";
+import {
+  resolveOpportunityPositionRange,
+  type OpportunityPositionRange,
+} from "@/types/schemas/search-performance";
 
 /**
  * Pure shaping helpers for the Search Performance page. Kept separate from the
@@ -32,10 +36,6 @@ type StrikingDistanceRow = {
   position: number;
 };
 
-// "Striking distance" = already ranking, not yet in the top spots: the queries
-// where a content improvement most plausibly moves real traffic.
-const STRIKING_DISTANCE_MIN_POSITION = 5;
-const STRIKING_DISTANCE_MAX_POSITION = 20;
 const STRIKING_DISTANCE_ROW_LIMIT = 100;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -116,24 +116,29 @@ export function bestPagePerQuery(
   return Array.from(topPageByQuery.values());
 }
 
-/** Reduce `["query","page"]` rows to one striking-distance row per query.
+/** Reduce `["query","page"]` rows to one opportunity row per query.
  *
- *  A query only belongs in "striking distance" when the site's BEST-ranking
- *  page for it sits in the 5..20 band — if any page already ranks above
- *  position 5, the site effectively ranks near the top and improving a
- *  secondary page won't move traffic. Result is sorted by impressions. */
+ *  A query belongs in the band only when the site's BEST-ranking page for it
+ *  sits within `[minPosition, maxPosition]` (default 5..20) — if any page
+ *  already ranks above the band, improving a secondary page won't move traffic.
+ *  Result is sorted by impressions desc and capped at 100 rows. */
 export function buildStrikingDistanceRows(
   rows: GscSearchAnalyticsRow[],
-  limit: number = STRIKING_DISTANCE_ROW_LIMIT,
-): StrikingDistanceRow[] {
-  return sort(
+  options: OpportunityPositionRange = {},
+): { rows: StrikingDistanceRow[]; hasMore: boolean } {
+  const { minPosition, maxPosition } = resolveOpportunityPositionRange(options);
+  const matched = sort(
     bestPagePerQuery(rows).filter(
       (row) =>
-        row.position >= STRIKING_DISTANCE_MIN_POSITION &&
-        row.position <= STRIKING_DISTANCE_MAX_POSITION,
+        (minPosition === undefined || row.position >= minPosition) &&
+        (maxPosition === undefined || row.position <= maxPosition),
     ),
     (a, b) => b.impressions - a.impressions,
-  ).slice(0, limit);
+  );
+  return {
+    rows: matched.slice(0, STRIKING_DISTANCE_ROW_LIMIT),
+    hasMore: matched.length > STRIKING_DISTANCE_ROW_LIMIT,
+  };
 }
 
 type SearchPerformanceTrendDay = {
@@ -209,14 +214,14 @@ function indexPeriodRows(rows: GscSearchAnalyticsRow[], limit: number) {
   return { byKey, missingIsZero };
 }
 
-/** Another dataset's clicks (the previous period, or every result) for the keys
- *  of a table page. Null when unknown. */
-export function clicksLookup(
-  rows: GscSearchAnalyticsRow[],
+/** Previous-period clicks for the keys of a table page. Null when unknown. */
+export function previousClicksLookup(
+  previousRows: GscSearchAnalyticsRow[],
   limit: number,
 ): (key: string) => number | null {
-  const { byKey, missingIsZero } = indexPeriodRows(rows, limit);
-  return (key) => byKey.get(key)?.clicks ?? (missingIsZero ? 0 : null);
+  const previous = indexPeriodRows(previousRows, limit);
+  return (key) =>
+    previous.byKey.get(key)?.clicks ?? (previous.missingIsZero ? 0 : null);
 }
 
 /** The keys that gained and lost the most clicks between two periods, from

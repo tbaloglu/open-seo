@@ -11,6 +11,10 @@ export const aiEngineSchema = z.enum([
   "perplexity",
 ]);
 export const aiProjectSchema = z.object({ projectId: z.string().uuid() });
+// A project without a website names it when it starts setup.
+export const startAiResearchSetupSchema = aiProjectSchema.extend({
+  website: z.string().trim().min(1).max(2000).optional(),
+});
 const topicSchema = z.string().trim().min(1).max(100);
 const scheduleIntervalSchema = z
   .enum(["daily", "weekly", "monthly"])
@@ -62,6 +66,12 @@ export const aiTrackerPatchSchema = z.object({
           .describe(
             "Topic name that groups the prompt. New prompts default to General; edits without a topic keep the saved topic. Set it on an existing prompt to move the prompt; to rename a topic, move every prompt in it.",
           ),
+        excludeFromMetrics: z
+          .boolean()
+          .optional()
+          .describe(
+            "Collect answers at the usual cost but exclude them from visibility scores and rankings. Applies to future checks only.",
+          ),
         paused: z.boolean().optional(),
       }),
     )
@@ -85,6 +95,13 @@ export const estimateAiCostSchema = aiProjectSchema.extend({
 });
 export const setAiScheduleSchema = aiProjectSchema.extend({
   enabled: z.boolean(),
+  maxBaselineCostUsd: z
+    .number()
+    .nonnegative()
+    .optional()
+    .describe(
+      "Required if enabling or changing the schedule starts a first check. Pass the approved baselineCostUsd from estimate_ai_visibility_cost. Defaults to 0.",
+    ),
   scheduleInterval: scheduleIntervalSchema
     .optional()
     .describe(
@@ -172,6 +189,9 @@ export const aiTrendSchema = aiProjectSchema.extend({
       "Length of each period. Compares the latest N days with the N days before.",
     ),
 });
+export const aiTrendBreakdownSchema = aiTrendSchema.extend({
+  end: z.iso.datetime({ precision: 3 }),
+});
 export const aiAnswerSchema = aiProjectSchema.extend({
   observationId: z.string().uuid(),
 });
@@ -189,3 +209,4 @@ export type AiPageResultsInput = z.infer<typeof aiPageResultsSchema>;
 export type AiSourcesInput = z.infer<typeof aiSourcesSchema>;
 export type AiExportInput = z.infer<typeof aiExportSchema>;
 export type AiTrendInput = z.infer<typeof aiTrendSchema>;
+export type AiTrendBreakdownInput = z.infer<typeof aiTrendBreakdownSchema>;

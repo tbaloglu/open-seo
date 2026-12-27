@@ -2,6 +2,7 @@
 import {
   ClientOnly,
   HeadContent,
+  Link,
   Outlet,
   Scripts,
   ScriptOnce,
@@ -10,13 +11,16 @@ import {
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { TanStackDevtools } from "@tanstack/react-devtools";
 import { QueryClientProvider } from "@tanstack/react-query";
+import { IconContext } from "@phosphor-icons/react";
 import * as React from "react";
 import { DefaultCatchBoundary } from "@/client/components/DefaultCatchBoundary";
 import { captureGoogleLinkError } from "@/client/features/integrations/googleLinkError";
 import { ExportToSheetsModal } from "@/client/components/table/ExportToSheetsModal";
 import { themePreferenceInitScript } from "@/client/lib/theme";
 import { runtimeAuthModeScript } from "@/lib/auth-mode";
-import { NotFound } from "@/client/components/NotFound";
+import { btnClass } from "@/client/components/optic";
+import { AuthPageCard, AuthPageShell } from "@/client/features/auth/AuthPage";
+import { cn } from "cn";
 import { PrivacyBootstrap } from "@/client/components/PrivacyChoices";
 import { TooltipProvider } from "@/client/components/ui/tooltip";
 import appCss from "@/client/styles/app.css?url";
@@ -70,6 +74,17 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      // The app's font. The page body renders on the client, so without this
+      // the browser only asks for the font once text is on screen, paints the
+      // fallback first and then rewraps every line when it swaps (a layout
+      // shift on each first visit). Latin only; latin-ext stays on demand.
+      {
+        rel: "preload",
+        as: "font",
+        type: "font/woff2",
+        href: "/fonts/instrument-sans-latin.woff2",
+        crossOrigin: "anonymous",
+      },
       {
         rel: "apple-touch-icon",
         sizes: "180x180",
@@ -94,9 +109,31 @@ export const Route = createRootRoute({
   }),
   component: AppLayout,
   errorComponent: DefaultCatchBoundary,
-  notFoundComponent: () => <NotFound />,
+  notFoundComponent: RootNotFound,
   shellComponent: RootDocument,
 });
+
+// An address no route matches (even one under /p/…) renders here, outside the
+// app shell, so it gets the frame of the other pages outside the app.
+// NotFound is for something missing inside a page that has the shell.
+function RootNotFound() {
+  return (
+    <AuthPageShell>
+      <AuthPageCard
+        title="404"
+        helperText="The page you are looking for does not exist."
+      >
+        <Link to="/" className={cn(btnClass("secondary", "lg"), "w-full")}>
+          Home
+        </Link>
+      </AuthPageCard>
+    </AuthPageShell>
+  );
+}
+
+// Bold weight everywhere. Icons without a size of their own render at 24px,
+// not Phosphor's 1em.
+const ICON_DEFAULTS = { size: 24, weight: "bold" } as const;
 
 function AppLayout() {
   return <Outlet />;
@@ -117,25 +154,30 @@ function RootDocument({ children }: { children: React.ReactNode }) {
       <body>
         <ClientOnly>
           <QueryClientProvider client={queryClient}>
-            <TooltipProvider>
-              <PrivacyBootstrap />
-              {children}
-              <ExportToSheetsModal />
-              <Toaster position="bottom-right" mobileOffset={{ bottom: 100 }} />
-              {showDevtools ? (
-                <TanStackDevtools
-                  config={{ position: "bottom-right" }}
-                  eventBusConfig={{ connectToServerBus: true }}
-                  plugins={[
-                    {
-                      name: "TanStack Router",
-                      render: <TanStackRouterDevtoolsPanel />,
-                      defaultOpen: true,
-                    },
-                  ]}
+            <IconContext.Provider value={ICON_DEFAULTS}>
+              <TooltipProvider>
+                <PrivacyBootstrap />
+                {children}
+                <ExportToSheetsModal />
+                <Toaster
+                  position="bottom-right"
+                  mobileOffset={{ bottom: 100 }}
                 />
-              ) : null}
-            </TooltipProvider>
+                {showDevtools ? (
+                  <TanStackDevtools
+                    config={{ position: "bottom-right" }}
+                    eventBusConfig={{ connectToServerBus: true }}
+                    plugins={[
+                      {
+                        name: "TanStack Router",
+                        render: <TanStackRouterDevtoolsPanel />,
+                        defaultOpen: true,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </TooltipProvider>
+            </IconContext.Provider>
           </QueryClientProvider>
         </ClientOnly>
         <Scripts />

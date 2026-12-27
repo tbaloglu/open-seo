@@ -8,12 +8,14 @@ vi.mock("@/server/lib/runtime-env", () => ({
 
 import {
   fetchSerpTaskResult,
-  postSerpReadTasks,
+  postGoogleJobsTask,
+  postLocalRankCheckTasks,
+  postSerpTask,
 } from "@/server/lib/dataforseo/serp";
 
 const query = { keyword: "seo tools", locationCode: 2840, languageCode: "en" };
 
-/** Stubs task_post to answer with `tasks` and returns the posted read tasks. */
+/** Stubs task_post to answer with `tasks` and returns the posted tasks. */
 function stubTaskPost(tasks: object[]) {
   const fetchMock = vi
     .fn<typeof fetch>()
@@ -26,25 +28,28 @@ function stubTaskPost(tasks: object[]) {
   };
 }
 
-it("posts every read at high priority, bills them all, and returns only the accepted tasks", async () => {
+it("posts one high-priority search that repairs a poisoned page, and bills it", async () => {
   const posted = stubTaskPost([
-    { id: "read-1", status_code: 20100, cost: 0.0012 },
-    { id: "read-2", status_code: 40501, cost: 0.0012 },
-    { id: "read-3", status_code: 20100, cost: 0.0012 },
+    { id: "task-1", status_code: 20100, cost: 0.0024 },
   ]);
 
-  const { data, billing } = await postSerpReadTasks(query);
+  const { data, billing } = await postSerpTask(query);
 
-  expect(data).toEqual(["read-1", "read-3"]);
-  expect(billing.costUsd).toBeCloseTo(0.0036);
-  const read: unknown = expect.objectContaining({ depth: 10, priority: 2 });
-  expect(posted()).toEqual([read, read, read]);
+  expect(data).toBe("task-1");
+  expect(billing.costUsd).toBe(0.0024);
+  expect(posted()).toEqual([
+    expect.objectContaining({
+      depth: 10,
+      priority: 2,
+      resolve_poisoned_results: true,
+    }),
+  ]);
 });
 
-it("posts finalUrls reads on the standard queue, whose results aren't goto-wrapped", async () => {
-  const posted = stubTaskPost([{ id: "read-1", status_code: 20100 }]);
+it("posts a finalUrls search on the standard queue, whose results aren't goto-wrapped", async () => {
+  const posted = stubTaskPost([{ id: "task-1", status_code: 20100 }]);
 
-  await postSerpReadTasks({ ...query, finalUrls: true });
+  await postSerpTask({ ...query, finalUrls: true });
 
   expect(JSON.stringify(posted())).not.toContain("priority");
 });
@@ -93,4 +98,51 @@ it("credits a high-priority read's social goto rows to the site in website_name 
     title: "YAZ TURŞUSU | Turşu ...",
     description: "Pancar <3 tarif & yapımı ...",
   });
+});
+
+it("posts a high-priority Google Jobs search with its radius in kilometres, and bills it", async () => {
+  const posted = stubTaskPost([
+    { id: "task-1", status_code: 20100, cost: 0.0024 },
+  ]);
+
+  const { data, billing } = await postGoogleJobsTask({
+    ...query,
+    locationName: "Portland,Oregon,United States",
+    radiusKm: 40,
+    depth: 20,
+  });
+
+  expect(data).toBe("task-1");
+  expect(billing).toEqual({
+    path: ["v3", "serp", "google", "jobs", "task_post"],
+    costUsd: 0.0024,
+  });
+  expect(posted()).toEqual([
+    {
+      keyword: "seo tools",
+      location_name: "Portland,Oregon,United States",
+      language_code: "en",
+      depth: 20,
+      location_radius: "40",
+      priority: 2,
+    },
+  ]);
+});
+
+it("rejects duplicate local rank-check tags before calling DataForSEO", async () => {
+  const fetchMock = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchMock);
+
+  await expect(
+    postLocalRankCheckTasks({
+      tasks: [
+        { tag: "same", keyword: "a", locationCoordinate: "45.5,-122.6,14z" },
+        { tag: "same", keyword: "b", locationCoordinate: "45.5,-122.6,14z" },
+      ],
+      languageCode: "en",
+      device: "mobile",
+      depth: 20,
+    }),
+  ).rejects.toThrow("tags must be unique");
+  expect(fetchMock).not.toHaveBeenCalled();
 });

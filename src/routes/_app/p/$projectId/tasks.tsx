@@ -1,6 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { z } from "zod";
-import { ProjectPageHeader } from "@/client/features/projects/ProjectPageHeader";
 import { SeoTasksPage } from "@/client/features/seo-tasks/SeoTasksPage";
 import { pageHead } from "@/client/lib/pageHead";
 import {
@@ -26,17 +25,12 @@ function TasksRoute() {
   const filters = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   return (
-    <div className="h-full overflow-auto px-4 py-4 pb-24 md:px-6 md:py-6 md:pb-8">
-      <div className="mx-auto max-w-5xl space-y-6">
-        <ProjectPageHeader projectId={projectId} title="Tasks" />
-        <SeoTasksPage
-          projectId={projectId}
-          filters={filters}
-          onFiltersChange={(next) =>
-            void navigate({ search: (prev) => ({ ...prev, ...next }) })
-          }
-        />
-      </div>
-    </div>
+    <SeoTasksPage
+      projectId={projectId}
+      filters={filters}
+      onFiltersChange={(next) =>
+        void navigate({ search: (prev) => ({ ...prev, ...next }) })
+      }
+    />
   );
 }

@@ -1,17 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { QueryState } from "@/client/components/QueryState";
-import { SafeExternalLink } from "@/client/components/SafeExternalLink";
-import { Badge } from "@/client/components/ui/badge";
-import { Button } from "@/client/components/ui/button";
-import { Card, CardContent } from "@/client/components/ui/card";
+import { ListChecksIcon, WarningIcon } from "@phosphor-icons/react";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/client/components/ui/collapsible";
+  Btn,
+  PageFrame,
+  PageHead,
+  Panel,
+  PanelHead,
+  SectionMessage,
+  SkeletonRows,
+} from "@/client/components/optic";
 import {
   Select,
   SelectContent,
@@ -19,7 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/client/components/ui/select";
-import { Textarea } from "@/client/components/ui/textarea";
+import { TaskRow } from "@/client/features/seo-tasks/TaskRow";
+import { useReadOnly } from "@/client/features/team/readOnly";
 import { getStandardErrorMessage } from "@/client/lib/error-messages";
 import { listSeoTasks, updateSeoTask } from "@/serverFunctions/seo-tasks";
 import {
@@ -28,7 +28,6 @@ import {
   SEO_TASK_SIZES,
   SEO_TASK_STATUS_LABELS,
   SEO_TASK_STATUSES,
-  type SeoTask,
   type SeoTaskPriority,
   type SeoTaskSize,
   type SeoTaskStatus,
@@ -48,12 +47,6 @@ const GROUP_ORDER: SeoTaskStatus[] = [
   "done",
   "dropped",
 ];
-
-const PRIORITY_VARIANT = {
-  high: "destructive",
-  medium: "warning",
-  low: "secondary",
-} as const;
 
 const ALL = "all";
 
@@ -88,7 +81,7 @@ function FilterSelect<T extends string>({
         onChange(options.find((option) => option === next));
       }}
     >
-      <SelectTrigger size="sm" className="w-40" aria-label={label}>
+      <SelectTrigger size="sm" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -102,168 +95,6 @@ function FilterSelect<T extends string>({
   );
 }
 
-function Detail({ label, text }: { label: string; text: string | null }) {
-  if (!text) return null;
-  return (
-    <div className="space-y-1">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="text-sm whitespace-pre-wrap">{text}</p>
-    </div>
-  );
-}
-
-function OutcomeEditor({
-  task,
-  saving,
-  onSave,
-}: {
-  task: SeoTask;
-  saving: boolean;
-  onSave: (note: string) => void;
-}) {
-  const [draft, setDraft] = useState(task.outcomeNote ?? "");
-  const changed = draft.trim() !== (task.outcomeNote ?? "");
-  return (
-    <div className="space-y-2">
-      <label
-        className="text-xs font-medium text-muted-foreground"
-        htmlFor={`outcome-${task.id}`}
-      >
-        Outcome note
-      </label>
-      <Textarea
-        id={`outcome-${task.id}`}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        placeholder="What changed after this was done (before/after numbers, dates)."
-        rows={3}
-      />
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={!changed || saving}
-        onClick={() => onSave(draft)}
-      >
-        Save note
-      </Button>
-    </div>
-  );
-}
-
-function TaskCard({
-  task,
-  projectId,
-  updating,
-  onUpdate,
-}: {
-  task: SeoTask;
-  projectId: string;
-  updating: boolean;
-  onUpdate: (fields: {
-    status?: SeoTaskStatus;
-    outcomeNote?: string | null;
-  }) => void;
-}) {
-  return (
-    <Card size="sm">
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {task.code ? <Badge variant="outline">{task.code}</Badge> : null}
-              <Badge variant={PRIORITY_VARIANT[task.priority]}>
-                {SEO_TASK_PRIORITY_LABELS[task.priority]}
-              </Badge>
-              {task.size ? (
-                <Badge variant="secondary">Size {task.size}</Badge>
-              ) : null}
-            </div>
-            <h3 className="font-medium leading-snug">{task.title}</h3>
-          </div>
-          <div
-            className="flex flex-wrap gap-1"
-            role="group"
-            aria-label="Status"
-          >
-            {SEO_TASK_STATUSES.map((status) => (
-              <Button
-                key={status}
-                size="xs"
-                variant={task.status === status ? "default" : "outline"}
-                aria-pressed={task.status === status}
-                disabled={updating}
-                onClick={() => {
-                  if (task.status !== status) onUpdate({ status });
-                }}
-              >
-                {SEO_TASK_STATUS_LABELS[status]}
-              </Button>
-            ))}
-          </div>
-        </div>
-        {task.description ? (
-          <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-            {task.description}
-          </p>
-        ) : null}
-        <Collapsible>
-          <CollapsibleTrigger
-            render={<Button size="xs" variant="ghost" className="-ml-2" />}
-          >
-            Details
-          </CollapsibleTrigger>
-          <CollapsibleContent className="space-y-3 pt-2">
-            <Detail label="Evidence" text={task.evidence} />
-            <Detail label="Expected impact" text={task.expectedImpact} />
-            {task.affectedUrls.length > 0 ? (
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Affected URLs
-                </p>
-                <ul className="space-y-0.5">
-                  {task.affectedUrls.map((url) => (
-                    <li key={url}>
-                      <SafeExternalLink
-                        url={url}
-                        label={url}
-                        className="inline-flex items-center gap-1 text-sm break-all text-primary hover:underline"
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {task.sourceReportId ? (
-              <Link
-                to="/p/$projectId/reports/$reportId"
-                params={{ projectId, reportId: task.sourceReportId }}
-                className="text-sm text-primary hover:underline"
-              >
-                Open source report
-              </Link>
-            ) : null}
-            <p className="text-xs text-muted-foreground">
-              Added {task.createdAt.slice(0, 10)} · status changed{" "}
-              {task.statusChangedAt.slice(0, 10)}
-              {task.doneAt ? ` · done ${task.doneAt.slice(0, 10)}` : ""}
-            </p>
-            <OutcomeEditor
-              // A saved note from elsewhere resets the draft.
-              key={task.outcomeNote ?? ""}
-              task={task}
-              saving={updating}
-              onSave={(note) => onUpdate({ outcomeNote: note })}
-            />
-          </CollapsibleContent>
-        </Collapsible>
-        {task.outcomeNote ? (
-          <Detail label="Outcome" text={task.outcomeNote} />
-        ) : null}
-      </CardContent>
-    </Card>
-  );
-}
-
 export function SeoTasksPage({
   projectId,
   filters,
@@ -273,6 +104,54 @@ export function SeoTasksPage({
   filters: SeoTaskFilters;
   onFiltersChange: (filters: Partial<SeoTaskFilters>) => void;
 }) {
+  return (
+    <div className="o-area-tasks">
+      <PageFrame
+        head={
+          <PageHead
+            title="Tasks"
+            description="SEO work your agents proposed, and what came of it."
+            actions={
+              <>
+                <FilterSelect
+                  label="Statuses"
+                  value={filters.status}
+                  options={SEO_TASK_STATUSES}
+                  labels={SEO_TASK_STATUS_LABELS}
+                  onChange={(status) => onFiltersChange({ status })}
+                />
+                <FilterSelect
+                  label="Priorities"
+                  value={filters.priority}
+                  options={SEO_TASK_PRIORITIES}
+                  labels={SEO_TASK_PRIORITY_LABELS}
+                  onChange={(priority) => onFiltersChange({ priority })}
+                />
+                <FilterSelect
+                  label="Sizes"
+                  value={filters.size}
+                  options={SEO_TASK_SIZES}
+                  onChange={(size) => onFiltersChange({ size })}
+                />
+              </>
+            }
+          />
+        }
+      >
+        <TaskGroups projectId={projectId} filters={filters} />
+      </PageFrame>
+    </div>
+  );
+}
+
+function TaskGroups({
+  projectId,
+  filters,
+}: {
+  projectId: string;
+  filters: SeoTaskFilters;
+}) {
+  const readOnly = useReadOnly();
   const queryClient = useQueryClient();
   const tasksQuery = useQuery({
     queryKey: [...seoTasksKey(projectId), filters],
@@ -288,7 +167,8 @@ export function SeoTasksPage({
     // Agents add tasks over MCP; show the list as it is now.
     staleTime: 0,
   });
-
+  // One task shows its details at a time.
+  const [openId, setOpenId] = useState<string | null>(null);
   const updateMutation = useMutation({
     mutationFn: (input: {
       taskId: string;
@@ -301,88 +181,102 @@ export function SeoTasksPage({
       toast.error(getStandardErrorMessage(error, "Couldn't update the task.")),
   });
 
+  const data = tasksQuery.data;
+  if (!data) {
+    return (
+      <Panel>
+        {tasksQuery.isError ? (
+          <SectionMessage
+            icon={WarningIcon}
+            tone="bad"
+            title="Couldn't load the tasks"
+            actions={
+              <Btn
+                size="sm"
+                pending={tasksQuery.isFetching}
+                onClick={() => void tasksQuery.refetch()}
+              >
+                Try again
+              </Btn>
+            }
+          >
+            {getStandardErrorMessage(
+              tasksQuery.error,
+              "Something went wrong. Try again in a moment.",
+            )}
+          </SectionMessage>
+        ) : (
+          <SkeletonRows label="Loading tasks" />
+        )}
+      </Panel>
+    );
+  }
+
+  if (data.tasks.length === 0) {
+    const filtered = filters.status || filters.priority || filters.size;
+    return (
+      <Panel>
+        {filtered ? (
+          <SectionMessage
+            icon={ListChecksIcon}
+            title="No tasks match these filters"
+          />
+        ) : (
+          <SectionMessage
+            icon={ListChecksIcon}
+            size="page"
+            title="No tasks yet"
+          >
+            Agents add them with the save_seo_tasks tool when they write a
+            report.
+          </SectionMessage>
+        )}
+      </Panel>
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <FilterSelect
-          label="Statuses"
-          value={filters.status}
-          options={SEO_TASK_STATUSES}
-          labels={SEO_TASK_STATUS_LABELS}
-          onChange={(status) => onFiltersChange({ status })}
-        />
-        <FilterSelect
-          label="Priorities"
-          value={filters.priority}
-          options={SEO_TASK_PRIORITIES}
-          labels={SEO_TASK_PRIORITY_LABELS}
-          onChange={(priority) => onFiltersChange({ priority })}
-        />
-        <FilterSelect
-          label="Sizes"
-          value={filters.size}
-          options={SEO_TASK_SIZES}
-          onChange={(size) => onFiltersChange({ size })}
-        />
-      </div>
-      <QueryState query={tasksQuery} errorFallback="Couldn't load tasks.">
-        {(data) => {
-          const counts = SEO_TASK_STATUSES.map(
-            (status) =>
-              `${SEO_TASK_STATUS_LABELS[status]} ${data.countsByStatus[status] ?? 0}`,
-          ).join(" · ");
-          if (data.tasks.length === 0) {
-            return (
-              <p className="text-sm text-muted-foreground">
-                {data.total === 0 &&
-                !filters.status &&
-                !filters.priority &&
-                !filters.size
-                  ? "No tasks yet. Agents add them with the save_seo_tasks tool when they write a report."
-                  : "No tasks match these filters."}
-              </p>
-            );
-          }
-          return (
-            <div className="space-y-6">
-              <p className="text-sm text-muted-foreground">{counts}</p>
-              {GROUP_ORDER.map((status) => {
-                const tasks = data.tasks.filter(
-                  (task) => task.status === status,
-                );
-                if (tasks.length === 0) return null;
-                return (
-                  <section key={status} className="space-y-2">
-                    <h2 className="text-sm font-semibold">
-                      {SEO_TASK_STATUS_LABELS[status]} ({tasks.length})
-                    </h2>
-                    {tasks.map((task) => (
-                      <TaskCard
-                        key={task.id}
-                        task={task}
-                        projectId={projectId}
-                        updating={
-                          updateMutation.isPending &&
-                          updateMutation.variables.taskId === task.id
-                        }
-                        onUpdate={(fields) =>
-                          updateMutation.mutate({ taskId: task.id, ...fields })
-                        }
-                      />
-                    ))}
-                  </section>
-                );
-              })}
-              {data.hasMore ? (
-                <p className="text-sm text-muted-foreground">
-                  Showing the first {data.tasks.length} of {data.total} tasks.
-                  Narrow the filters to see the rest.
-                </p>
-              ) : null}
-            </div>
-          );
-        }}
-      </QueryState>
-    </div>
+    <>
+      {GROUP_ORDER.map((status) => {
+        const tasks = data.tasks.filter((task) => task.status === status);
+        if (tasks.length === 0) return null;
+        return (
+          <Panel key={status} labelledBy={`tasks-${status}`}>
+            <PanelHead
+              id={`tasks-${status}`}
+              title={SEO_TASK_STATUS_LABELS[status]}
+              count={data.countsByStatus[status] ?? tasks.length}
+            />
+            {tasks.map((task) => (
+              <TaskRow
+                key={task.id}
+                task={task}
+                projectId={projectId}
+                open={openId === task.id}
+                onToggle={() =>
+                  setOpenId((current) => (current === task.id ? null : task.id))
+                }
+                updating={
+                  updateMutation.isPending &&
+                  updateMutation.variables.taskId === task.id
+                }
+                onUpdate={
+                  readOnly
+                    ? undefined
+                    : (fields) =>
+                        updateMutation.mutate({ taskId: task.id, ...fields })
+                }
+              />
+            ))}
+          </Panel>
+        );
+      })}
+      {data.hasMore ? (
+        <p className="o-hint">
+          Showing the first {data.tasks.length} of {data.total} tasks. Narrow
+          the filters to see the rest.
+        </p>
+      ) : null}
+    </>
   );
 }

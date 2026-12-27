@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ExpandableList } from "@/client/components/ExpandableList";
-import { QueryState } from "@/client/components/QueryState";
-import { SegmentedToggle } from "@/client/components/SegmentedToggle";
-import { SkeletonTableRows } from "@/client/components/SkeletonPresets";
-import { DataTableToolbar } from "@/client/components/table/DataTableToolbar";
+import { ClockCounterClockwiseIcon } from "@phosphor-icons/react";
+import {
+  DataGrid,
+  Panel,
+  PanelHead,
+  Seg,
+  SectionMessage,
+  type GridColumn,
+} from "@/client/components/optic";
 import {
   Select,
   SelectContent,
@@ -12,19 +16,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/client/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/client/components/ui/table";
 import { featureLabel } from "@/client/features/keywords/components/SerpFeaturesList";
 import { getSerpChanges, getSerpRuns } from "@/serverFunctions/serp-history";
-import { RANK_TRACKING_HEADER_CLASS } from "../RankTrackingColumns";
 import {
   AiOverviewChange,
+  ExpandableList,
   PositionChange,
   SetChanges,
 } from "./SerpChangeCells";
@@ -33,7 +29,7 @@ import {
   HeldBadge,
   NOISE_NOTE,
   runDate,
-  SerpMessage,
+  SerpQuery,
   serpKey,
   type SerpTrackerProps,
 } from "./serpParts";
@@ -42,19 +38,76 @@ type Changes = Awaited<ReturnType<typeof getSerpChanges>>;
 type KeywordChange = Changes["keywords"][number];
 type Run = { id: string; startedAt: string; saved: boolean };
 
+const COLUMNS: GridColumn<KeywordChange>[] = [
+  {
+    id: "keyword",
+    header: "Keyword",
+    width: "minmax(180px, 1.2fr)",
+    cell: (row) => row.keyword,
+  },
+  {
+    id: "position",
+    header: "Position",
+    width: "minmax(130px, 0.7fr)",
+    cell: (row) => <PositionChange position={row.position} />,
+  },
+  {
+    id: "top10",
+    header: "Top 10",
+    width: "minmax(190px, 1fr)",
+    cell: (row) => (
+      <SetChanges added={row.top10.entered} removed={row.top10.left} />
+    ),
+  },
+  {
+    id: "questions",
+    header: "People Also Ask",
+    width: "minmax(230px, 1.5fr)",
+    cell: (row) => (
+      <SetChanges added={row.questions.added} removed={row.questions.removed} />
+    ),
+  },
+  {
+    id: "ai",
+    header: "AI Overview",
+    width: "minmax(170px, 0.8fr)",
+    cell: (row) => <AiOverviewChange aiOverview={row.aiOverview} />,
+  },
+  {
+    id: "features",
+    header: "Features",
+    width: "minmax(170px, 0.8fr)",
+    cell: (row) => (
+      <SetChanges
+        added={row.featureTypes.added}
+        removed={row.featureTypes.removed}
+        format={featureLabel}
+      />
+    ),
+  },
+];
+const HEADINGS = [
+  "Keyword",
+  "Position",
+  "Top 10",
+  "People Also Ask",
+  "AI Overview",
+  "Features",
+];
+
 export function SerpChangesTab(props: SerpTrackerProps) {
   const runsQuery = useQuery({
     queryKey: serpKey(props, "runs"),
     queryFn: () => getSerpRuns({ data: props }),
   });
   return (
-    <QueryState
+    <SerpQuery
       query={runsQuery}
-      errorFallback="Failed to load checks"
-      loading={<SkeletonTableRows rows={6} columns={6} className="p-4" />}
+      errorTitle="Couldn't load the checks"
+      columns={HEADINGS}
     >
       {({ runs }) => <ChangesView {...props} runs={runs} />}
-    </QueryState>
+    </SerpQuery>
   );
 }
 
@@ -64,7 +117,6 @@ function ChangesView({ runs, ...props }: SerpTrackerProps & { runs: Run[] }) {
     toId?: string;
     fromId?: string;
   }>({});
-  const [show, setShow] = useState<"changed" | "all">("changed");
   const pair = resolveRunPair(runs, requested);
   const query = useQuery({
     queryKey: serpKey(props, "changes", pair?.fromId, pair?.toId),
@@ -77,59 +129,51 @@ function ChangesView({ runs, ...props }: SerpTrackerProps & { runs: Run[] }) {
 
   if (!pair) {
     const saved = runs.filter((run) => run.saved).length;
-    return runs.length < 2 ? (
-      <SerpMessage title="Needs two checks">
-        This tab compares the latest check with the one before. Run another
-        check to see what changed.
-      </SerpMessage>
-    ) : (
-      <SerpMessage
-        title={
-          saved === 0 ? "No saved SERPs yet" : "Only one check has a saved SERP"
-        }
-      >
-        Checks from before SERP history was saved can&apos;t be compared. The
-        next check makes the comparison available.
-      </SerpMessage>
+    return (
+      <Panel>
+        <SectionMessage
+          icon={ClockCounterClockwiseIcon}
+          title={
+            runs.length < 2
+              ? "Needs two checks"
+              : saved === 0
+                ? "No saved SERPs yet"
+                : "Only one check has a saved SERP"
+          }
+        >
+          {runs.length < 2
+            ? "This tab compares the latest check with the one before. Run another check to see what changed."
+            : "Checks from before SERP history was saved can't be compared. The next check makes the comparison available."}
+        </SectionMessage>
+      </Panel>
     );
   }
 
   return (
     <>
-      <DataTableToolbar
-        actions={
-          <SegmentedToggle
-            showLabels
-            items={[
-              { value: "changed" as const, icon: null, label: "Changed" },
-              { value: "all" as const, icon: null, label: "All keywords" },
-            ]}
-            value={show}
-            onChange={setShow}
-          />
-        }
-      >
+      <div className="rt-serp-pick">
+        <span>Compare</span>
         <RunSelect
           label="Earlier check"
           runs={pair.earlierOptions}
           value={pair.fromId}
           onChange={(fromId) => setRequested({ toId: pair.toId, fromId })}
         />
-        <span className="text-sm text-muted-foreground">→</span>
+        <span>with</span>
         <RunSelect
           label="Later check"
           runs={pair.laterOptions}
           value={pair.toId}
           onChange={(toId) => setRequested({ toId, fromId: pair.fromId })}
         />
-      </DataTableToolbar>
-      <QueryState
+      </div>
+      <SerpQuery
         query={query}
-        errorFallback="Failed to load changes"
-        loading={<SkeletonTableRows rows={6} columns={6} className="p-4" />}
+        errorTitle="Couldn't load the changes"
+        columns={HEADINGS}
       >
-        {(data) => <ChangesTable data={data} show={show} />}
-      </QueryState>
+        {(data) => <ChangesPanel data={data} />}
+      </SerpQuery>
     </>
   );
 }
@@ -147,6 +191,7 @@ function RunSelect({
 }) {
   const items = runs.map((run) => ({
     value: run.id,
+    disabled: !run.saved,
     label: run.saved
       ? runDate(run.startedAt)
       : `${runDate(run.startedAt)} (not saved)`,
@@ -163,9 +208,13 @@ function RunSelect({
         <SelectValue />
       </SelectTrigger>
       <SelectContent className="min-w-max">
-        {runs.map((run, index) => (
-          <SelectItem key={run.id} value={run.id} disabled={!run.saved}>
-            {items[index].label}
+        {items.map((item) => (
+          <SelectItem
+            key={item.value}
+            value={item.value}
+            disabled={item.disabled}
+          >
+            {item.label}
           </SelectItem>
         ))}
       </SelectContent>
@@ -173,31 +222,42 @@ function RunSelect({
   );
 }
 
-function ChangesTable({
-  data,
-  show,
-}: {
-  data: Changes;
-  show: "changed" | "all";
-}) {
+function ChangesPanel({ data }: { data: Changes }) {
+  const [show, setShow] = useState<"changed" | "all">("changed");
   const changed = data.keywords.filter((row) => row.changed);
   const rows = show === "changed" ? changed : data.keywords;
   return (
-    <div className="space-y-3 p-4">
-      <p className="text-sm text-muted-foreground">
-        {changed.length} of {data.keywords.length} keywords changed between{" "}
-        {runDate(data.runs.from.startedAt)} and{" "}
-        {runDate(data.runs.to.startedAt)}. {NOISE_NOTE}
-        {data.runs.previous && (
+    <Panel className="rt-serp-changes" labelledBy="rt-serp-changes">
+      <PanelHead
+        id="rt-serp-changes"
+        title="Changed keywords"
+        count={`${changed.length} of ${data.keywords.length}`}
+        actions={
+          <Seg
+            size="sm"
+            label="Show"
+            value={show}
+            onChange={setShow}
+            options={[
+              { value: "changed", label: "Changed" },
+              { value: "all", label: "All keywords" },
+            ]}
+          />
+        }
+      />
+      <p className="rt-serp-note">
+        {NOISE_NOTE}
+        {data.runs.previous ? (
           <>
             {" "}
             <HeldBadge /> means the change was already there on{" "}
             {runDate(data.runs.from.startedAt)}.
           </>
-        )}
+        ) : null}
       </p>
       {rows.length === 0 ? (
-        <SerpMessage
+        <SectionMessage
+          divider
           title={
             data.keywords.length === 0
               ? "No keywords to compare"
@@ -207,74 +267,25 @@ function ChangesTable({
           {data.keywords.length === 0
             ? "These checks have no saved SERP for the same keywords."
             : "Use All keywords to see every keyword."}
-        </SerpMessage>
+        </SectionMessage>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {[
-                  "Keyword",
-                  "Position",
-                  "Top 10",
-                  "People Also Ask",
-                  "AI Overview",
-                  "Features",
-                ].map((label) => (
-                  <TableHead key={label} className={RANK_TRACKING_HEADER_CLASS}>
-                    {label}
-                  </TableHead>
-                ))}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <ChangeRow key={row.trackingKeywordId} row={row} />
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <DataGrid
+          label="SERP changes by keyword"
+          columns={COLUMNS}
+          rows={rows}
+          getRowId={(row) => row.trackingKeywordId}
+          scrollX
+        />
       )}
       {data.notCompared.length > 0 && (
-        <div className="text-xs text-muted-foreground">
-          <p>Not compared (no saved SERP in both checks):</p>
+        <div className="rt-serp-note rt-serp-rest">
+          <span>Not compared (no saved SERP in both checks):</span>
           <ExpandableList
             items={data.notCompared}
-            className="flex flex-wrap gap-x-3"
             renderItem={(keyword) => <li key={keyword}>{keyword}</li>}
           />
         </div>
       )}
-    </div>
-  );
-}
-
-function ChangeRow({ row }: { row: KeywordChange }) {
-  return (
-    <TableRow className="align-top">
-      <TableCell className="font-medium">{row.keyword}</TableCell>
-      <TableCell>
-        <PositionChange position={row.position} />
-      </TableCell>
-      <TableCell>
-        <SetChanges added={row.top10.entered} removed={row.top10.left} />
-      </TableCell>
-      <TableCell className="max-w-80 whitespace-normal">
-        <SetChanges
-          added={row.questions.added}
-          removed={row.questions.removed}
-        />
-      </TableCell>
-      <TableCell>
-        <AiOverviewChange aiOverview={row.aiOverview} />
-      </TableCell>
-      <TableCell>
-        <SetChanges
-          added={row.featureTypes.added}
-          removed={row.featureTypes.removed}
-          format={featureLabel}
-        />
-      </TableCell>
-    </TableRow>
+    </Panel>
   );
 }

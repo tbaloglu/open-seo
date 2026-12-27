@@ -1,4 +1,5 @@
 /* eslint-disable max-lines -- the one Better Auth configuration: every hook and plugin lives here */
+import { canWorkInProjects } from "@/lib/org-permissions";
 import { env, waitUntil } from "cloudflare:workers";
 import { betterAuth } from "better-auth";
 import {
@@ -9,7 +10,7 @@ import {
 import { captcha } from "better-auth/plugins";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
-import { isDisposableEmailDomain } from "@/server/auth/disposable-email";
+import { assertSignUpEmailAccepted } from "@/server/auth/disposable-email";
 import * as d1Schema from "@/db/d1/schema";
 import { d1Db } from "@/db/d1/client";
 import { pgDb } from "@/db/pg/client";
@@ -20,7 +21,7 @@ import { CURRENT_TERMS_VERSION } from "@/shared/terms";
 import { getAuthMode, isHostedAuthMode, usesBetterAuth } from "@/lib/auth-mode";
 import { createApiKeyPlugin } from "@/lib/auth-api-key";
 import { getActiveOrganizationId } from "@/lib/auth-session";
-import { createBaseAuthConfig } from "@/lib/auth-config";
+import { createBaseAuthConfig, lastLoginMethodPlugin } from "@/lib/auth-config";
 import {
   getHostedTurnstileSecretKey,
   hasHostedTurnstileConfig,
@@ -28,6 +29,8 @@ import {
 import { resolveSignInHostedOrganization } from "@/server/auth/default-hosted-organization";
 import { onInvitationAccepted } from "@/server/auth/invited-member";
 import { AuthRepository } from "@/server/auth/repositories/AuthRepository";
+import { initializeOrganizationBilling } from "@/server/billing/billing-account";
+// oxlint-disable-next-line import/no-cycle -- existing cycle; untangle separately
 import { GoogleAccountService } from "@/server/features/google/GoogleAccountService";
 import { assertStandaloneSignUpOpen } from "@/server/standalone/sign-up";
 import {
@@ -52,8 +55,8 @@ import {
 } from "@/shared/privacy-choices";
 import { markMcpConnected } from "@/server/features/activation/mcpActivation";
 import { assertNotScheduledForDeletion } from "@/server/account-deletion/signInBlock";
-import { claimGuestFromCookie } from "@/server/auth/guest-accounts";
-import { RETURNING_BROWSER_COOKIE } from "@/server/auth/guest-cookies";
+import { GuestAccountRepository } from "@/server/auth/repositories/GuestAccountRepository";
+import { excludeGuestSessions } from "@/server/auth/retired-guests";
 import { isGuestEmail } from "@/shared/guest-account";
 import { runAfterResponse } from "@/server/lib/background";
 import {
@@ -113,15 +116,34 @@ function createAuth() {
             // /api/auth/organization/invite-member endpoint creates a pending
             // invitation but emails nobody.
             organizationHooks: {
-              // The invite UI only offers "admin", but the endpoint accepts
-              // any role string; enforce server-side. This also keeps an
-              // owner from minting a second owner and leaving — the path
-              // that would re-mint a fresh org + free-plan grant at next
-              // sign-in.
+              afterCreateOrganization: isHostedAuthMode(env.AUTH_MODE)
+                ? async ({ organization, user }) => {
+                    // Only the creator gets this customer, never an invitee
+                    // or someone who takes over billing later.
+                    await Promise.all([
+                      initializeOrganizationBilling({ organization, user }),
+                      AuthRepository.saveSignupCampaign(user.id, {
+                        organizationId: organization.id,
+                      }).catch((error) =>
+                        console.error("signup workspace link failed", error),
+                      ),
+                    ]);
+                  }
+                : undefined,
+              // The invite UI offers "admin" (every project) or a member
+              // (picked projects), but the endpoint accepts any role string;
+              // enforce server-side. This also keeps an owner from minting a
+              // second owner and leaving — the path that would re-mint a
+              // fresh org + free-plan grant at next sign-in.
               beforeCreateInvitation: async ({ invitation }) => {
-                if (invitation.role !== "admin") {
+                if (
+                  invitation.role !== "admin" &&
+                  invitation.role !== "member" &&
+                  invitation.role !== "viewer"
+                ) {
                   throw new APIError("BAD_REQUEST", {
-                    message: "Teammates can only be invited as admins.",
+                    message:
+                      "Teammates can only be invited as admins or members.",
                   });
                 }
               },
@@ -136,26 +158,17 @@ function createAuth() {
                   });
                 }
               },
-              // The invite flow only ever mints "admin", but the raw
-              // update-member-role endpoint accepts any role string and the
-              // plugin lets an owner grant owner to another member. Owners
-              // control billing, so a second owner is a billing-escalation
-              // path (and, if the first owner then leaves, a fresh-org /
-              // free-grant loop at next sign-in). Ownership moves only through
-              // the transferOwnership server function, which swaps the two
-              // roles atomically — reject owner here.
-              beforeUpdateMemberRole: async ({ newRole }) => {
-                if (
-                  newRole
-                    .split(",")
-                    .map((r) => r.trim())
-                    .includes("owner")
-                ) {
-                  throw new APIError("BAD_REQUEST", {
-                    message:
-                      "The owner role can't be granted from here. Use Transfer ownership in organization settings.",
-                  });
-                }
+              // Roles change only through the setMemberAccess and
+              // transferOwnership server functions, never this raw endpoint:
+              // an admin/member switch must also replace the member's picked
+              // projects, and a second owner is a billing-escalation path
+              // (and, if the first owner then leaves, a fresh-org /
+              // free-grant loop at next sign-in).
+              beforeUpdateMemberRole: async () => {
+                throw new APIError("BAD_REQUEST", {
+                  message:
+                    "Change a teammate's access or transfer ownership in organization settings.",
+                });
               },
               // Before, not after: a failed disconnect then fails the removal,
               // which the admin can retry, instead of leaving a removed
@@ -167,8 +180,13 @@ function createAuth() {
                   removedMember.organizationId,
                 );
               },
-              afterAcceptInvitation: async ({ member: acceptedMember }) => {
+              afterAcceptInvitation: async ({
+                invitation: acceptedInvitation,
+                member: acceptedMember,
+              }) => {
                 await onInvitationAccepted({
+                  invitationId: acceptedInvitation.id,
+                  memberId: acceptedMember.id,
                   userId: acceptedMember.userId,
                   organizationId: acceptedMember.organizationId,
                 });
@@ -284,12 +302,19 @@ function createAuth() {
     // harmless.
     onAPIError: { errorURL: `${baseUrl}/auth-error` },
     trustedOrigins: getTrustedOrigins(baseUrl),
-    database,
+    database: isHostedAuthMode(env.AUTH_MODE)
+      ? excludeGuestSessions(database)
+      : database,
     plugins: [
       ...baseAuthConfig.plugins,
       ...(usesBetterAuth(env.AUTH_MODE) ? [createApiKeyPlugin()] : []),
-      ...(isHostedAuthMode(env.AUTH_MODE) ? chatGptSignInPlugins(env) : []),
-      ...(isHostedAuthMode(env.AUTH_MODE) ? [stripeProjectsLoginPlugin()] : []),
+      ...(isHostedAuthMode(env.AUTH_MODE)
+        ? [
+            ...chatGptSignInPlugins(env),
+            stripeProjectsLoginPlugin(),
+            lastLoginMethodPlugin,
+          ]
+        : []),
       ...(turnstileSecretKey
         ? [
             captcha({
@@ -309,22 +334,9 @@ function createAuth() {
 
         await assertChatGptSignInOffered(env, ctx);
 
-        // Binds a new MCP API key to the organization the session is working
-        // in, server-side: the /mcp handler reads metadata.organizationId and
-        // bills/authorizes that org for the key's lifetime. The session's
-        // active org is only a hint; the member row is the authorization fact.
-        // Throwing here means an unbound key can never be minted through the
-        // HTTP endpoint. Better Auth merges the returned body over the
-        // request's, so an organizationId the client sends loses to this one.
-        // The owner can still rewrite metadata through /api-key/update, which
-        // gains nothing: a key pointed at an org they are not in fails the
-        // membership check on its next /mcp call, and one pointed at an org
-        // they are in is no different from a key created there.
-        // Marked when the user creates an MCP API key, the API-key counterpart
-        // of OAuth's authorize step. Not on each /mcp request: isolates share
-        // no memory, so every one would re-send it and hit Loops' team-wide
-        // rate limit.
-        if (ctx.path !== "/api-key/create") return;
+        // Key management requires full access in the active workspace. A
+        // downgrade takes effect even if the user still has an open session.
+        if (!ctx.path.startsWith("/api-key/")) return;
         // A server-side auth.api.createApiKey call (no request, no headers) is
         // trusted code that names the user and stamps metadata itself: the
         // Stripe Projects provider (server/stripe-projects/service.ts). The
@@ -342,27 +354,21 @@ function createAuth() {
         const membership = organizationId
           ? await AuthRepository.getMembership(session.user.id, organizationId)
           : null;
-        if (!organizationId || !membership) {
+        if (
+          !organizationId ||
+          !membership ||
+          !canWorkInProjects(membership.role)
+        ) {
           throw new APIError("FORBIDDEN", {
-            message: "Select an organization before creating an API key.",
+            message: "Managing API keys requires full access.",
           });
         }
+        // Bind new keys server-side, overriding any client-supplied metadata.
+        // /mcp checks live membership in the key's organization on every use.
+        if (ctx.path !== "/api-key/create") return;
         return { context: { body: { metadata: { organizationId } } } };
       }),
       after: createAuthMiddleware(async (ctx) => {
-        // Remember that this browser has signed in to a real account, so a
-        // lapsed session later gets the sign-in page instead of a guest
-        // (checkGuestEligibility).
-        const newSession = ctx.context.newSession;
-        if (newSession && !isGuestEmail(newSession.user.email)) {
-          ctx.setCookie(RETURNING_BROWSER_COOKIE, "1", {
-            path: "/",
-            maxAge: 400 * 24 * 60 * 60,
-            httpOnly: true,
-            secure: true,
-            sameSite: "lax",
-          });
-        }
         if (ctx.path === "/organization/leave") {
           const left = leftMemberSchema.safeParse(ctx.context.returned);
           if (left.success)
@@ -396,6 +402,7 @@ function createAuth() {
     },
     databaseHooks: {
       user: {
+        ...baseAuthConfig.databaseHooks.user,
         create: {
           // Hosted only: keep cheap mass-signups off the free plan by rejecting
           // throwaway-inbox domains before the user row is created. Self-hosted
@@ -404,11 +411,8 @@ function createAuth() {
             if (!isHostedAuthMode(env.AUTH_MODE)) {
               return { data: user };
             }
-            if (isDisposableEmailDomain(user.email)) {
-              throw new APIError("BAD_REQUEST", {
-                message: "Please sign up with a non-disposable email address.",
-              });
-            }
+            if (isGuestEmail(user.email)) throw new APIError("FORBIDDEN");
+            await assertSignUpEmailAccepted(user.email, ctx?.path);
             assertChatGptSignUpEmailVerified(user, ctx?.path);
             // Start new accounts with the analytics choice that applies to
             // this browser, so server-side analytics doesn't run for a
@@ -441,7 +445,7 @@ function createAuth() {
                 await captureDubReferralSignup(user.id, ctx?.request);
               }
               // Sent only if the separate advertising (Meta) choice allows it.
-              captureMetaSignup(ctx?.request);
+              await captureMetaSignup(user.id, ctx?.request);
               await saveSignUpSource(user.id, ctx).catch((error) =>
                 console.error("sign-up source save failed", error),
               );
@@ -454,21 +458,20 @@ function createAuth() {
       },
       session: {
         create: {
-          before: async (session, ctx) => {
-            // Runs on every sign-in (each sign-in mints a session row). Refuses
-            // an account waiting to be deleted, claims the guest account an
-            // agent connected as in this browser (its org then counts as a
-            // membership below), then resolves the active org:
+          before: async (session) => {
+            // Each sign-in resolves the active organization from memberships.
             // last-active org while still a member → most recently joined → a
             // new default one — except a membership-less user with a pending
             // invitation gets none (null active org), so accepting leaves them
             // in exactly the inviter's org. createOrganization is injected so
             // the helper needn't import auth.ts and create a cycle.
+            if (
+              isHostedAuthMode(env.AUTH_MODE) &&
+              (await GuestAccountRepository.isRetiredUser(session.userId))
+            ) {
+              throw new APIError("UNAUTHORIZED");
+            }
             await assertNotScheduledForDeletion(session.userId);
-            await claimGuestFromCookie(
-              ctx?.request?.headers ?? ctx?.headers,
-              session.userId,
-            );
             const resolved = await resolveSignInHostedOrganization(
               session.userId,
               (body) => auth.api.createOrganization({ body }),

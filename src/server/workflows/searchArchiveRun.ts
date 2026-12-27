@@ -8,7 +8,10 @@ import {
   type ArchiveJobPayload,
 } from "@/server/features/search-archive/SearchArchiveService";
 import { describeError } from "@/server/lib/errors";
-import { Ga4ReportError } from "@/server/lib/ga4Errors";
+import {
+  AnalyticsErrorCode,
+  AnalyticsReportError,
+} from "@/server/lib/analyticsErrors";
 import { pgStep } from "./pgStep";
 
 // Google calls are free but rate limited: one month of one source per step,
@@ -67,8 +70,8 @@ function fetchStep(
         // GA4 says how long its quota needs; wait that out between steps
         // instead of burning the step's retries.
         if (
-          error instanceof Ga4ReportError &&
-          error.code === "ga4_quota_exhausted" &&
+          error instanceof AnalyticsReportError &&
+          error.code === AnalyticsErrorCode.Ga4QuotaExhausted &&
           wait < MAX_QUOTA_WAITS
         ) {
           return {
