@@ -1,6 +1,6 @@
 import type { WorkflowStep, WorkflowStepConfig } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isPermanentArchiveError } from "@/server/features/search-archive/archiveFetch";
+import { isPermanentArchiveError } from "@/server/features/search-archive/archiveErrors";
 import { Ga4ReportError } from "@/server/lib/ga4Errors";
 import { GscApiError, GscTokenError } from "@/server/lib/gscErrors";
 import { runSearchArchive } from "./searchArchiveRun";

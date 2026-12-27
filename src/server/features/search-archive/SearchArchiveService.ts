@@ -20,7 +20,7 @@ import {
 } from "./archivePlan";
 import { fetchPeriod } from "./archiveFetch";
 import { SearchArchiveReadRepository } from "./SearchArchiveReadRepository";
-import { SearchArchiveRepository } from "./SearchArchiveRepository";
+import { SearchArchiveJobRepository } from "./SearchArchiveJobRepository";
 
 // The search archive job: copies a project's Search Console and Google
 // Analytics history into our own tables before Google drops it. This module
@@ -61,7 +61,10 @@ async function plan(
           mode,
           today,
           timeZone: GSC_TIME_ZONE,
-          periods: await SearchArchiveRepository.listPeriods(projectId, source),
+          periods: await SearchArchiveJobRepository.listPeriods(
+            projectId,
+            source,
+          ),
         }),
       );
     }
@@ -75,7 +78,10 @@ async function plan(
           mode: "backfill",
           today,
           timeZone: GSC_TIME_ZONE,
-          periods: await SearchArchiveRepository.listPeriods(projectId, source),
+          periods: await SearchArchiveJobRepository.listPeriods(
+            projectId,
+            source,
+          ),
           firstDay: GSC_AI_FIRST_DAY,
         }),
       );
@@ -84,7 +90,7 @@ async function plan(
       ...planMonthlyFetches({
         mode,
         today,
-        periods: await SearchArchiveRepository.listPeriods(
+        periods: await SearchArchiveJobRepository.listPeriods(
           projectId,
           "gsc_query_page",
         ),
@@ -102,7 +108,10 @@ async function plan(
           mode,
           today,
           timeZone: ga4.propertyTimeZone,
-          periods: await SearchArchiveRepository.listPeriods(projectId, source),
+          periods: await SearchArchiveJobRepository.listPeriods(
+            projectId,
+            source,
+          ),
         }),
       );
     }
@@ -115,7 +124,7 @@ async function plan(
 }
 
 type Run = NonNullable<
-  Awaited<ReturnType<typeof SearchArchiveRepository.getRun>>
+  Awaited<ReturnType<typeof SearchArchiveJobRepository.getRun>>
 >;
 
 /** Whether the project's last run is still going. */
@@ -145,7 +154,7 @@ async function settleDeadRun(projectId: string, run: Run): Promise<Run> {
   await terminateStuckWorkflow(env.SEARCH_ARCHIVE_WORKFLOW, run.runId);
   const note = "The run stopped without finishing.";
   const finishedAt = new Date().toISOString();
-  await SearchArchiveRepository.updateRun(projectId, run.runId, {
+  await SearchArchiveJobRepository.updateRun(projectId, run.runId, {
     status: "failed",
     finishedAt,
     note,
@@ -169,21 +178,21 @@ async function start(projectId: string, mode: ArchiveMode) {
       "Connect Search Console or Google Analytics to this project first.",
     );
   }
-  const existing = await SearchArchiveRepository.getRun(projectId);
+  const existing = await SearchArchiveJobRepository.getRun(projectId);
   const current = existing && (await settleDeadRun(projectId, existing));
   if (current?.status === "running") return { started: false, run: current };
 
   const runId = crypto.randomUUID();
   // Conditional on the row the check above saw: of two starts racing, one
   // claims the slot and the other reports the run already going.
-  const claimed = await SearchArchiveRepository.claimRun(
+  const claimed = await SearchArchiveJobRepository.claimRun(
     { projectId, runId, mode, startedAt: new Date().toISOString() },
     current?.runId ?? null,
   );
   if (!claimed) {
     return {
       started: false,
-      run: await SearchArchiveRepository.getRun(projectId),
+      run: await SearchArchiveJobRepository.getRun(projectId),
     };
   }
   try {
@@ -201,7 +210,7 @@ async function start(projectId: string, mode: ArchiveMode) {
   }
   return {
     started: true,
-    run: await SearchArchiveRepository.getRun(projectId),
+    run: await SearchArchiveJobRepository.getRun(projectId),
   };
 }
 
@@ -210,7 +219,7 @@ async function start(projectId: string, mode: ArchiveMode) {
  * (or ran past its limit). Returns whether it is still running.
  */
 async function settle(projectId: string): Promise<boolean> {
-  const run = await SearchArchiveRepository.getRun(projectId);
+  const run = await SearchArchiveJobRepository.getRun(projectId);
   return Boolean(
     run && (await settleDeadRun(projectId, run)).status === "running",
   );
@@ -225,9 +234,9 @@ async function recordStartFailure(
   mode: ArchiveMode,
   note: string,
 ) {
-  const existing = await SearchArchiveRepository.getRun(projectId);
+  const existing = await SearchArchiveJobRepository.getRun(projectId);
   const runId = crypto.randomUUID();
-  const claimed = await SearchArchiveRepository.claimRun(
+  const claimed = await SearchArchiveJobRepository.claimRun(
     { projectId, runId, mode, startedAt: new Date().toISOString() },
     existing?.runId ?? null,
   );
@@ -239,7 +248,7 @@ async function finishRun(
   runId: string,
   result: { ok: boolean; rowsWritten?: number; note: string | null },
 ) {
-  await SearchArchiveRepository.updateRun(projectId, runId, {
+  await SearchArchiveJobRepository.updateRun(projectId, runId, {
     status: result.ok ? "completed" : "failed",
     finishedAt: new Date().toISOString(),
     ...(result.rowsWritten === undefined
@@ -254,14 +263,14 @@ async function recordProgress(
   runId: string,
   rowsWritten: number,
 ) {
-  await SearchArchiveRepository.updateRun(projectId, runId, { rowsWritten });
+  await SearchArchiveJobRepository.updateRun(projectId, runId, { rowsWritten });
 }
 
 /** The latest run and what the archive holds, per source. */
 async function getStatus(projectId: string) {
   const [latest, scanned, gsc, ga4] = await Promise.all([
-    SearchArchiveRepository.getRun(projectId),
-    SearchArchiveRepository.coverage(projectId),
+    SearchArchiveJobRepository.getRun(projectId),
+    SearchArchiveJobRepository.coverage(projectId),
     GscConnectionRepository.getByProjectId(projectId),
     Ga4ConnectionRepository.getByProjectId(projectId),
   ]);

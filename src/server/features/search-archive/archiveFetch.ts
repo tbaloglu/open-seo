@@ -9,22 +9,19 @@ import { GscService } from "@/server/features/gsc/services/GscService";
 import type { GscDimension } from "@/server/features/gsc/searchAnalytics";
 import type { GscSearchScope } from "@/shared/gsc";
 import { AppError } from "@/server/lib/errors";
-import { Ga4DataApiError, Ga4ReportError } from "@/server/lib/ga4Errors";
-import {
-  GscApiError,
-  GscNotConnectedError,
-  GscTokenError,
-} from "@/server/lib/gscErrors";
+import { Ga4DataApiError } from "@/server/lib/ga4Errors";
 import {
   createGa4DataClient,
   type Ga4RunReportRequest,
 } from "@/server/lib/ga4Client";
+import { ArchiveSourceUnavailableError } from "./archiveErrors";
 import {
   addDays,
   archiveFloor,
   GSC_TIME_ZONE,
   type ArchiveFetch,
 } from "./archivePlan";
+import { SearchArchiveJobRepository } from "./SearchArchiveJobRepository";
 import { SearchArchiveRepository } from "./SearchArchiveRepository";
 
 // Fetches one month of one source for the search archive. It reads through
@@ -43,55 +40,6 @@ const MAX_PAGES = 40;
  */
 const GA4_LOW_HOURLY_TOKENS = 2_000;
 const GA4_LOW_QUOTA_PAUSE_SECONDS = 15 * 60;
-
-/** A source Google says is switched off for this deployment. */
-class ArchiveSourceUnavailableError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "ArchiveSourceUnavailableError";
-  }
-}
-
-/** Reasons Search Console gives on a 403 that are quota, not access. */
-const GSC_RATE_LIMIT_REASONS = [
-  "rateLimitExceeded",
-  "userRateLimitExceeded",
-  "quotaExceeded",
-  "dailyLimitExceeded",
-];
-
-/**
- * Failures a retry cannot fix: a revoked grant, a lost property, a source
- * that is not connected or whose API is switched off. Quota, rate limits,
- * timeouts and outages are worth retrying.
- */
-export function isPermanentArchiveError(error: unknown): boolean {
-  if (
-    error instanceof GscTokenError ||
-    error instanceof GscNotConnectedError ||
-    error instanceof ArchiveSourceUnavailableError ||
-    error instanceof AppError
-  ) {
-    return true;
-  }
-  if (error instanceof GscApiError) {
-    if (error.apiDisabled) return true;
-    if (
-      error.status === 403 &&
-      GSC_RATE_LIMIT_REASONS.some((reason) => error.body?.includes(reason))
-    ) {
-      return false;
-    }
-    return [400, 401, 403, 404].includes(error.status);
-  }
-  if (error instanceof Ga4ReportError) {
-    return (
-      error.code !== "ga4_quota_exhausted" &&
-      error.code !== "ga4_upstream_unavailable"
-    );
-  }
-  return false;
-}
 
 type FetchOutcome = {
   rows: number;
@@ -415,7 +363,7 @@ export async function fetchPeriod(
   now: Date = new Date(),
 ): Promise<FetchOutcome> {
   const record = (fetchedThrough: string, rows: number, complete: boolean) =>
-    SearchArchiveRepository.recordPeriod({
+    SearchArchiveJobRepository.recordPeriod({
       projectId,
       source: fetch.source,
       month: fetch.month,

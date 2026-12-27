@@ -5,7 +5,7 @@ import {
   GSC_TIME_ZONE,
 } from "@/server/features/search-archive/archivePlan";
 import { SearchArchiveReadRepository } from "@/server/features/search-archive/SearchArchiveReadRepository";
-import { SearchArchiveRepository } from "@/server/features/search-archive/SearchArchiveRepository";
+import { SearchArchiveJobRepository } from "@/server/features/search-archive/SearchArchiveJobRepository";
 import { DailyPulseRepository } from "./DailyPulseRepository";
 import { pageAlerts } from "./pageRules";
 import {
@@ -281,10 +281,10 @@ export async function compute(
     ga4Data,
     ga4,
   ] = await Promise.all([
-    SearchArchiveRepository.listPeriods(projectId, "gsc_page"),
-    SearchArchiveRepository.listPeriods(projectId, "gsc_site"),
-    SearchArchiveRepository.listPeriods(projectId, "gsc_ai_site"),
-    SearchArchiveRepository.listPeriods(projectId, "ga4_site"),
+    SearchArchiveJobRepository.listPeriods(projectId, "gsc_page"),
+    SearchArchiveJobRepository.listPeriods(projectId, "gsc_site"),
+    SearchArchiveJobRepository.listPeriods(projectId, "gsc_ai_site"),
+    SearchArchiveJobRepository.listPeriods(projectId, "ga4_site"),
     SearchArchiveReadRepository.dataRange(projectId, "gsc_site"),
     SearchArchiveReadRepository.dataRange(projectId, "gsc_ai_site"),
     SearchArchiveReadRepository.dataRange(projectId, "ga4_site"),

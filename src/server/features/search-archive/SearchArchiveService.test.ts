@@ -1,6 +1,6 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Ga4DataApiError } from "@/server/lib/ga4Errors";
-import { isPermanentArchiveError } from "./archiveFetch";
+import { isPermanentArchiveError } from "./archiveErrors";
 import { SearchArchiveService } from "./SearchArchiveService";
 
 const { testDb, mocks } = await vi.hoisted(async () => {
