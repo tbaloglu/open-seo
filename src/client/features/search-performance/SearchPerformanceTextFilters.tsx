@@ -31,7 +31,7 @@ export function SearchPerformanceTextFilters({
   onReset,
 }: {
   value: TextFilters;
-  /** Discover and Google News have no queries to filter on. */
+  /** Discover, Google News and AI search have no queries to filter on. */
   showQuery: boolean;
   activeFilterCount: number;
   onApply: (filters: TextFilters) => void;

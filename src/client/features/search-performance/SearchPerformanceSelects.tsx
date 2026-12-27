@@ -2,11 +2,14 @@ import {
   GSC_DEVICES,
   SEARCH_PERFORMANCE_RANGES,
   SEARCH_PERFORMANCE_TYPES,
+  effectiveSearchScope,
+  searchTypeSupportsGenerativeAi,
   type SearchPerformanceType,
   type SearchPerformanceDateRange,
   type SearchPerformanceDevice,
   type SearchPerformanceSearch,
 } from "@/types/schemas/search-performance";
+import type { GscSearchScope } from "@/shared/gsc";
 import {
   Select,
   SelectContent,
@@ -39,6 +42,11 @@ function isSearchType(value: string): value is SearchPerformanceType {
   return SEARCH_PERFORMANCE_TYPES.some((option) => option === value);
 }
 
+const SCOPE_OPTIONS: { value: GscSearchScope; label: string }[] = [
+  { value: "overall", label: "All results" },
+  { value: "generativeAi", label: "AI search" },
+];
+
 const DEVICE_LABELS: Record<SearchPerformanceDevice, string> = {
   DESKTOP: "Desktop",
   MOBILE: "Mobile",
@@ -61,7 +69,7 @@ function isDevice(value: string): value is SearchPerformanceDevice {
   return GSC_DEVICES.some((option) => option === value);
 }
 
-/** Search type, device, country, and date range selects for the whole page. */
+/** Search type, AI search, device, country, and date range selects for the whole page. */
 export function SearchPerformanceSelects({
   search,
   countries,
@@ -71,6 +79,7 @@ export function SearchPerformanceSelects({
   countries: { key: string }[];
   onSearchChange: (update: Partial<SearchPerformanceSearch>) => void;
 }) {
+  const type = search.type ?? "web";
   const device = search.device ?? ALL;
   const country = search.country ?? ALL;
   const range = search.range ?? "last_28_days";
@@ -88,7 +97,7 @@ export function SearchPerformanceSelects({
     <div className="flex flex-wrap items-center gap-2">
       <Select
         items={TYPE_OPTIONS}
-        value={search.type ?? "web"}
+        value={type}
         onValueChange={(value) => {
           if (value == null || !isSearchType(value)) return;
           // Discover and Google News have no queries: drop the query filter
@@ -115,6 +124,35 @@ export function SearchPerformanceSelects({
           ))}
         </SelectContent>
       </Select>
+      {searchTypeSupportsGenerativeAi(type) ? (
+        <Select
+          items={SCOPE_OPTIONS}
+          value={effectiveSearchScope(type, search.scope)}
+          onValueChange={(value) => {
+            if (value == null) return;
+            // AI search has no queries: drop the query filter and the query
+            // tabs along with the switch.
+            onSearchChange({
+              scope: value === "generativeAi" ? value : undefined,
+              tab: undefined,
+              page: undefined,
+              queryText: undefined,
+              queryMatch: undefined,
+            });
+          }}
+        >
+          <SelectTrigger size="sm" className="w-36" aria-label="Search results">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {SCOPE_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
       {search.type === "discover" ? null : (
         <Select
           items={DEVICE_ITEMS}

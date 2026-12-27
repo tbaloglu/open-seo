@@ -141,26 +141,26 @@ function ChangeTable({
 
 /**
  * The queries or pages that gained and lost the most clicks against the
- * previous period. Discover and Google News have no queries or positions, so
- * there it lists pages only.
+ * previous period. Discover, Google News and AI search have no queries or
+ * positions, so there it lists pages only.
  */
 export function BiggestChangesCard({
   projectId,
   filterInput,
-  isWeb,
+  hasQueries,
   comparedWith,
   onSelect,
 }: {
   projectId: string;
   filterInput: FilterInput;
-  isWeb: boolean;
+  hasQueries: boolean;
   /** The previous period's dates, for the hover title. */
   comparedWith: string;
   onSelect: (selection: DetailSelection) => void;
 }) {
   const [picked, setPicked] =
     useState<SearchPerformanceTableDimension>("query");
-  const dimension = isWeb ? picked : "page";
+  const dimension = hasQueries ? picked : "page";
   const changesQuery = useQuery(
     changesQueryOptions(projectId, dimension, filterInput),
   );
@@ -177,7 +177,7 @@ export function BiggestChangesCard({
         </span>
       }
       action={
-        isWeb ? (
+        hasQueries ? (
           <SegmentedToggle
             showLabels
             value={picked}
@@ -220,7 +220,7 @@ export function BiggestChangesCard({
                 rows={changes.gained}
                 keyLabel={keyLabel}
                 emptyText={`No ${noun} gained clicks.`}
-                showPosition={isWeb}
+                showPosition={hasQueries}
                 onSelect={(key) => onSelect({ dimension, key })}
               />
               <ChangeTable
@@ -231,7 +231,7 @@ export function BiggestChangesCard({
                 rows={changes.lost}
                 keyLabel={keyLabel}
                 emptyText={`No ${noun} lost clicks.`}
-                showPosition={isWeb}
+                showPosition={hasQueries}
                 onSelect={(key) => onSelect({ dimension, key })}
               />
             </div>

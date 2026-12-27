@@ -46,16 +46,21 @@ export function sumSearchTotals(
   let clicks = 0;
   let impressions = 0;
   let weightedPosition = 0;
+  let positionedImpressions = 0;
   for (const row of rows) {
     clicks += row.clicks;
     impressions += row.impressions;
-    weightedPosition += row.position * row.impressions;
+    if (typeof row.position === "number") {
+      weightedPosition += row.position * row.impressions;
+      positionedImpressions += row.impressions;
+    }
   }
   return {
     clicks,
     impressions,
     ctr: impressions > 0 ? clicks / impressions : 0,
-    position: impressions > 0 ? weightedPosition / impressions : 0,
+    position:
+      positionedImpressions > 0 ? weightedPosition / positionedImpressions : 0,
   };
 }
 
@@ -72,7 +77,7 @@ export function toDimensionRows(
       clicks: row.clicks,
       impressions: row.impressions,
       ctr: row.ctr,
-      position: row.position,
+      position: row.position ?? 0,
     });
   }
   return output;
@@ -90,7 +95,7 @@ export function bestPagePerQuery(
   for (const row of rows) {
     const query = row.keys?.[0];
     const page = row.keys?.[1];
-    if (!query || !page) continue;
+    if (!query || !page || typeof row.position !== "number") continue;
 
     const current = topPageByQuery.get(query);
     const isBetter =
@@ -163,7 +168,10 @@ export function buildDailyTrend(
       clicks: row?.clicks ?? 0,
       impressions: row?.impressions ?? 0,
       ctr: row?.ctr ?? 0,
-      position: row && row.impressions > 0 ? row.position : null,
+      position:
+        row && row.impressions > 0 && typeof row.position === "number"
+          ? row.position
+          : null,
     });
   }
   return days;
@@ -201,14 +209,14 @@ function indexPeriodRows(rows: GscSearchAnalyticsRow[], limit: number) {
   return { byKey, missingIsZero };
 }
 
-/** Previous-period clicks for the keys of a table page. Null when unknown. */
-export function previousClicksLookup(
-  previousRows: GscSearchAnalyticsRow[],
+/** Another dataset's clicks (the previous period, or every result) for the keys
+ *  of a table page. Null when unknown. */
+export function clicksLookup(
+  rows: GscSearchAnalyticsRow[],
   limit: number,
 ): (key: string) => number | null {
-  const previous = indexPeriodRows(previousRows, limit);
-  return (key) =>
-    previous.byKey.get(key)?.clicks ?? (previous.missingIsZero ? 0 : null);
+  const { byKey, missingIsZero } = indexPeriodRows(rows, limit);
+  return (key) => byKey.get(key)?.clicks ?? (missingIsZero ? 0 : null);
 }
 
 /** The keys that gained and lost the most clicks between two periods, from
@@ -229,7 +237,7 @@ export function buildClickChanges(
       key,
       clicks: row.clicks,
       prevClicks: before?.clicks ?? 0,
-      position: row.position,
+      position: row.position ?? null,
       prevPosition: before?.position ?? null,
     });
   }
@@ -240,7 +248,7 @@ export function buildClickChanges(
       clicks: 0,
       prevClicks: before.clicks,
       position: null,
-      prevPosition: before.position,
+      prevPosition: before.position ?? null,
     });
   }
   return {

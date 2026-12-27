@@ -137,7 +137,7 @@ export function SearchPerformanceChart({
   prevTotals: Totals;
   trend: TrendDay[];
   prevTrend: TrendDay[];
-  /** Discover and Google News report no position. */
+  /** Discover, Google News and AI search report no position. */
   showPosition: boolean;
   initialMetrics?: SearchMetric[];
   chartClassName?: string;

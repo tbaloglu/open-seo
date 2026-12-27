@@ -43,6 +43,8 @@ import {
 import {
   SEARCH_PERFORMANCE_DEFAULT_PAGE_SIZE,
   SEARCH_PERFORMANCE_TABS,
+  effectiveSearchScope,
+  searchSupportsQueries,
   type SearchPerformanceSearch,
   type SearchPerformanceTab,
   type SearchPerformanceTableDimension,
@@ -56,15 +58,17 @@ function tabDimension(
 
 function buildFilterInput({
   type = "web",
+  scope,
   range = "last_28_days",
   device,
   country,
 }: Pick<
   SearchPerformanceSearch,
-  "type" | "range" | "device" | "country"
+  "type" | "scope" | "range" | "device" | "country"
 >): FilterInput {
   return {
     searchType: type,
+    searchScope: effectiveSearchScope(type, scope),
     dateRange: range,
     ...(device ? { device } : {}),
     ...(country ? { country } : {}),
@@ -82,8 +86,10 @@ export function SearchPerformancePage({
 }) {
   const queryClient = useQueryClient();
   const { type, range, country } = search;
-  // Discover and Google News report pages only, with no queries or position.
-  const isWeb = (type ?? "web") === "web";
+  const scope = effectiveSearchScope(type ?? "web", search.scope);
+  // Discover, Google News and AI search report pages only, with no queries or
+  // position.
+  const hasQueries = searchSupportsQueries(type ?? "web", scope);
   // Google rejects a device filter on Discover, so ignore one left in the URL.
   const device = type === "discover" ? undefined : search.device;
   const textFilters = useMemo<TextFilters>(
@@ -95,7 +101,7 @@ export function SearchPerformancePage({
           }
         : undefined,
       queryFilter:
-        search.queryText && isWeb
+        search.queryText && hasQueries
           ? {
               operator: search.queryMatch ?? "contains",
               expression: search.queryText,
@@ -107,7 +113,7 @@ export function SearchPerformancePage({
       search.pageMatch,
       search.queryText,
       search.queryMatch,
-      isWeb,
+      hasQueries,
     ],
   );
   const [showFilters, setShowFilters] = useState(false);
@@ -120,12 +126,12 @@ export function SearchPerformancePage({
     Number(Boolean(country)) +
     Number(Boolean(device)) +
     Number(range !== undefined && range !== "last_28_days");
-  const tab = isWeb ? (search.tab ?? "striking") : "pages";
+  const tab = hasQueries ? (search.tab ?? "striking") : "pages";
   const page = search.page ?? 1;
   const pageSize = search.size ?? SEARCH_PERFORMANCE_DEFAULT_PAGE_SIZE;
 
   const filterInput = {
-    ...buildFilterInput({ type, range, device, country }),
+    ...buildFilterInput({ type, scope, range, device, country }),
     ...textFilters,
   };
 
@@ -154,7 +160,7 @@ export function SearchPerformancePage({
   // Warm the Queries tab (first page) as soon as the report connects so the tab
   // opens instantly instead of showing a spinner. Free first-party GSC data.
   useEffect(() => {
-    if (report?.connected !== true || !isWeb) return;
+    if (report?.connected !== true || !hasQueries) return;
     void queryClient.prefetchQuery(
       tableQueryOptions(
         projectId,
@@ -162,16 +168,17 @@ export function SearchPerformancePage({
         1,
         SEARCH_PERFORMANCE_DEFAULT_PAGE_SIZE,
         {
-          ...buildFilterInput({ type, range, device, country }),
+          ...buildFilterInput({ type, scope, range, device, country }),
           ...textFilters,
         },
       ),
     );
   }, [
     report?.connected,
-    isWeb,
+    hasQueries,
     projectId,
     type,
+    scope,
     range,
     device,
     country,
@@ -196,7 +203,7 @@ export function SearchPerformancePage({
         data.rows,
         report.range,
         target,
-        isWeb,
+        hasQueries,
       );
     } catch (error) {
       toast.error(getStandardErrorMessage(error, "Export failed"));
@@ -231,7 +238,7 @@ export function SearchPerformancePage({
       // Remount on URL changes (back/forward) so the draft matches.
       key={JSON.stringify(textFilters)}
       value={textFilters}
-      showQuery={isWeb}
+      showQuery={hasQueries}
       activeFilterCount={activeFilterCount}
       onApply={(filters) => {
         onSearchChange({
@@ -296,7 +303,7 @@ export function SearchPerformancePage({
               search={search}
               onSearchChange={onSearchChange}
               filterInput={filterInput}
-              isWeb={isWeb}
+              hasQueries={hasQueries}
               isFetching={reportQuery.isFetching}
               isPlaceholderData={reportQuery.isPlaceholderData}
               onSelect={setSelection}
@@ -320,7 +327,7 @@ export function SearchPerformancePage({
                   />
                 }
               >
-                {isWeb ? (
+                {hasQueries ? (
                   <>
                     <TabsTrigger value="striking">
                       {reportQuery.isPlaceholderData
@@ -375,7 +382,8 @@ export function SearchPerformancePage({
                   projectId={projectId}
                   tableQuery={tableQuery}
                   keyLabel={tab === "queries" ? "Query" : "Page"}
-                  showPosition={isWeb}
+                  showPosition={hasQueries}
+                  showAiShare={scope === "generativeAi"}
                   page={page}
                   pageSize={pageSize}
                   onPageChange={(nextPage) =>
@@ -397,7 +405,7 @@ export function SearchPerformancePage({
               projectId={projectId}
               selection={selection}
               filterInput={filterInput}
-              isWeb={isWeb}
+              hasQueries={hasQueries}
               periodLabel={DATE_RANGE_LABELS[range ?? "last_28_days"]}
               onClose={() => setSelection(null)}
             />

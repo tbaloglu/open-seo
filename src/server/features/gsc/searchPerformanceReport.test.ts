@@ -3,7 +3,7 @@ import {
   buildClickChanges,
   buildDailyTrend,
   buildStrikingDistanceRows,
-  previousClicksLookup,
+  clicksLookup,
   previousPeriod,
   sumSearchTotals,
 } from "@/server/features/gsc/searchPerformanceReport";
@@ -71,6 +71,64 @@ describe("sumSearchTotals", () => {
       ctr: 0,
       position: 0,
     });
+  });
+
+  it("handles rows where Google omits position (generativeAi, discover, googleNews) without NaN", () => {
+    const rows = [
+      { keys: ["2026-10-01"], clicks: 12, impressions: 200, ctr: 0.06 },
+      { keys: ["2026-10-02"], clicks: 8, impressions: 300, ctr: 0.0267 },
+    ];
+    expect(sumSearchTotals(rows)).toEqual({
+      clicks: 20,
+      impressions: 500,
+      ctr: 0.04,
+      position: 0,
+    });
+    expect(buildDailyTrend(rows, "2026-10-01", "2026-10-02")).toEqual([
+      {
+        date: "2026-10-01",
+        clicks: 12,
+        impressions: 200,
+        ctr: 0.06,
+        position: null,
+      },
+      {
+        date: "2026-10-02",
+        clicks: 8,
+        impressions: 300,
+        ctr: 0.0267,
+        position: null,
+      },
+    ]);
+    expect(
+      buildClickChanges(
+        [
+          {
+            keys: ["https://example.com/a"],
+            clicks: 10,
+            impressions: 100,
+            ctr: 0.1,
+          },
+        ],
+        [
+          {
+            keys: ["https://example.com/a"],
+            clicks: 4,
+            impressions: 50,
+            ctr: 0.08,
+          },
+        ],
+        100,
+      ).gained,
+    ).toEqual([
+      {
+        key: "https://example.com/a",
+        clicks: 10,
+        prevClicks: 4,
+        position: null,
+        prevPosition: null,
+      },
+    ]);
   });
 });
 
@@ -180,14 +238,11 @@ describe("buildClickChanges", () => {
     expect(buildClickChanges(current, previous, 2).gained).toEqual([
       expect.objectContaining({ key: "a" }),
     ]);
-    const previousClicks = previousClicksLookup(previous, 2);
+    const previousClicks = clicksLookup(previous, 2);
     expect(previousClicks("a")).toBe(40);
     expect(previousClicks("new")).toBeNull();
     // A full page that reaches down to a zero-click row leaves no doubt.
-    const toZero = previousClicksLookup(
-      [keyRow("a", 40, 2), keyRow("b", 0, 4)],
-      2,
-    );
+    const toZero = clicksLookup([keyRow("a", 40, 2), keyRow("b", 0, 4)], 2);
     expect(toZero("new")).toBe(0);
   });
 });

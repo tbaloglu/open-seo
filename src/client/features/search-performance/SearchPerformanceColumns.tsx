@@ -57,6 +57,7 @@ const dimensionHelper = createColumnHelper<DimensionRow>();
 export function buildDimensionColumns(
   keyLabel: string,
   showPosition: boolean,
+  showAiShare: boolean,
 ): ColumnDef<DimensionRow>[] {
   const columns: ColumnDef<DimensionRow>[] = [
     dimensionHelper.accessor("key", {
@@ -122,6 +123,36 @@ export function buildDimensionColumns(
       meta: rightAligned,
     }),
   ];
+  if (showAiShare) {
+    // The page's AI clicks out of all its clicks. Unknown when Google reported
+    // no clicks for the page overall.
+    columns.push(
+      dimensionHelper.accessor(
+        (row) =>
+          row.overallClicks ? row.clicks / row.overallClicks : undefined,
+        {
+          id: "aiShare",
+          sortUndefined: "last",
+          header: ({ column }) => (
+            <SortableHeader
+              column={column}
+              label="Share of page clicks"
+              align="right"
+            />
+          ),
+          cell: ({ getValue }) => {
+            const share = getValue();
+            return share === undefined ? (
+              <span className="text-muted-foreground">—</span>
+            ) : (
+              formatCtr(share)
+            );
+          },
+          meta: rightAligned,
+        },
+      ),
+    );
+  }
   if (!showPosition) return columns;
   return [
     ...columns,

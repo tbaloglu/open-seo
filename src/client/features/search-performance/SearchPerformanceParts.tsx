@@ -48,7 +48,10 @@ function strikingExportTable(report: Report): ExportTable {
   };
 }
 
-type ExportRow = Omit<SearchPerformanceTableRow, "prevClicks">;
+type ExportRow = Omit<
+  SearchPerformanceTableRow,
+  "prevClicks" | "overallClicks"
+>;
 
 function dimensionExportTable(
   dimension: SearchPerformanceTableDimension,
@@ -113,6 +116,7 @@ export function DimensionTable({
   rows,
   keyLabel,
   showPosition,
+  showAiShare,
   isFiltered,
   isPastEnd,
   onClearFilters,
@@ -123,6 +127,7 @@ export function DimensionTable({
   rows: SearchPerformanceTableRow[];
   keyLabel: string;
   showPosition: boolean;
+  showAiShare: boolean;
   isFiltered: boolean;
   isPastEnd: boolean;
   onClearFilters: () => void;
@@ -132,8 +137,8 @@ export function DimensionTable({
   onSelect: (key: string) => void;
 }) {
   const columns = useMemo(
-    () => buildDimensionColumns(keyLabel, showPosition),
-    [keyLabel, showPosition],
+    () => buildDimensionColumns(keyLabel, showPosition, showAiShare),
+    [keyLabel, showPosition, showAiShare],
   );
   const table = useDataTable({
     data: rows,

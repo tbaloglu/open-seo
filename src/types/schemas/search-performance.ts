@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GSC_SEARCH_SCOPES, type GscSearchScope } from "@/shared/gsc";
 import {
   optionalSearchPositiveIntParam,
   searchTextParam,
@@ -21,6 +22,31 @@ export const SEARCH_PERFORMANCE_TYPES = [
   "googleNews",
 ] as const;
 export type SearchPerformanceType = (typeof SEARCH_PERFORMANCE_TYPES)[number];
+
+/** Google supports `scope: "generativeAi"` on web and Discover. */
+export function searchTypeSupportsGenerativeAi(
+  type: SearchPerformanceType,
+): boolean {
+  return type === "web" || type === "discover";
+}
+
+/** Drop a leftover `generativeAi` scope when the active search type rejects it. */
+export function effectiveSearchScope(
+  type: SearchPerformanceType,
+  scope?: GscSearchScope,
+): GscSearchScope {
+  return scope === "generativeAi" && searchTypeSupportsGenerativeAi(type)
+    ? "generativeAi"
+    : "overall";
+}
+
+/** Only overall Web search reports queries and average position. */
+export function searchSupportsQueries(
+  type: SearchPerformanceType,
+  scope: GscSearchScope,
+): boolean {
+  return type === "web" && scope === "overall";
+}
 
 /** Device values exactly as the GSC `device` dimension returns/accepts them. */
 export const GSC_DEVICES = ["DESKTOP", "MOBILE", "TABLET"] as const;
@@ -46,6 +72,7 @@ const searchPerformanceFilterShape = {
     .optional(),
   projectId: z.string().min(1),
   searchType: z.enum(SEARCH_PERFORMANCE_TYPES).default("web"),
+  searchScope: z.enum(GSC_SEARCH_SCOPES).default("overall"),
   dateRange: z.enum(SEARCH_PERFORMANCE_RANGES).default("last_28_days"),
   device: z.enum(GSC_DEVICES).optional(),
   // ISO-3166-1 alpha-3, the code GSC returns in `country` dimension keys.
@@ -112,6 +139,7 @@ const textMatchParam = z
 export const searchPerformanceSearchSchema = z.object({
   tab: z.enum(SEARCH_PERFORMANCE_TABS).optional().catch(undefined),
   type: z.enum(SEARCH_PERFORMANCE_TYPES).optional().catch(undefined),
+  scope: z.enum(GSC_SEARCH_SCOPES).optional().catch(undefined),
   range: z.enum(SEARCH_PERFORMANCE_RANGES).optional().catch(undefined),
   device: z.enum(GSC_DEVICES).optional().catch(undefined),
   country: z.string().length(3).optional().catch(undefined),

@@ -13,5 +13,9 @@ export const GSC_OAUTH_SCOPES = [
   GSC_DATA_SCOPE,
 ] as const;
 
+/** Values of the `scope` parameter on Search Console's `searchAnalytics.query`. */
+export const GSC_SEARCH_SCOPES = ["overall", "generativeAi"] as const;
+export type GscSearchScope = (typeof GSC_SEARCH_SCOPES)[number];
+
 export const GSC_SELF_HOSTED_SETUP_DOCS_URL =
   "https://github.com/every-app/open-seo/blob/main/docs/SELF_HOSTING_GOOGLE_SEARCH_CONSOLE.md";
