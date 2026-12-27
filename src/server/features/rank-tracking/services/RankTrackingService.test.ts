@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getConfigByProjectDomainMarket: vi.fn(),
   getConfigById: vi.fn(),
   getConfigsForProject: vi.fn(),
+  getConfigIdsWithActiveRun: vi.fn(),
   createConfig: vi.fn(),
   updateConfig: vi.fn(),
   getKeywordCountsForConfigs: vi.fn(),
@@ -39,6 +40,7 @@ const archivedConfig = {
   domain: "acme.com",
   locationCode: 2840,
   languageCode: "es",
+  locationName: "Austin,Texas,United States",
   devices: "both" as const,
   serpDepth: 20,
   scheduleInterval: "weekly" as const,
@@ -222,6 +224,10 @@ describe("RankTrackingService.createConfig", () => {
 });
 
 describe("RankTrackingService.getConfigs", () => {
+  beforeEach(() => {
+    mocks.getConfigIdsWithActiveRun.mockResolvedValue(new Set());
+  });
+
   it("lists the project's own site first, however its website was entered", async () => {
     mocks.getConfigsForProject.mockResolvedValue([
       { id: "competitor", domain: "rival.com" },
@@ -258,6 +264,22 @@ describe("RankTrackingService.updateConfig schedule", () => {
       isActive: true,
       nextCheckAt: "2026-03-15T21:00:00.000Z",
     });
+  });
+
+  it("allows lowering a deeper saved setting to 30 results", async () => {
+    mocks.getConfigById.mockResolvedValueOnce({
+      ...archivedConfig,
+      serpDepth: 50,
+      scheduleInterval: "manual",
+    });
+    await RankTrackingService.updateConfig("config_archived", "project_1", {
+      serpDepth: 30,
+    });
+    expect(mocks.updateConfig).toHaveBeenCalledWith(
+      "config_archived",
+      "project_1",
+      expect.objectContaining({ serpDepth: 30 }),
+    );
   });
 
   it("keeps the run time when a save resends an unchanged interval", async () => {
@@ -298,11 +320,37 @@ describe("RankTrackingService.updateConfig schedule", () => {
         scheduleTime: { hour: 9, minute: 30 },
       },
     ],
+    ["a changed country", { locationCode: 2826 }],
+    ["a changed language", { languageCode: "en" }],
+    ["a changed city", { locationName: "Dallas,Texas,United States" }],
+    ["clearing the city to national", { locationName: null }],
   ])("rejects %s", async (_case, input) => {
     await expect(
       RankTrackingService.updateConfig("config_archived", "project_1", input),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
     expect(mocks.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it("allows resending unchanged market values, including legacy city codes, without writing them", async () => {
+    mocks.getConfigById.mockResolvedValue({
+      ...archivedConfig,
+      isActive: true,
+      locationCode: 1014091,
+      nextCheckAt: "2026-03-15T21:00:00.000Z",
+    });
+
+    await RankTrackingService.updateConfig("config_archived", "project_1", {
+      locationCode: 1014091,
+      languageCode: "es",
+      locationName: "Austin,Texas,United States",
+      devices: "mobile",
+    });
+
+    expect(mocks.updateConfig).toHaveBeenCalledWith(
+      "config_archived",
+      "project_1",
+      { devices: "mobile" },
+    );
   });
 });
 

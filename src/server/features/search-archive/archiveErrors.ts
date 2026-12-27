@@ -1,5 +1,8 @@
 import { AppError } from "@/server/lib/errors";
-import { Ga4ReportError } from "@/server/lib/ga4Errors";
+import {
+  AnalyticsErrorCode,
+  AnalyticsReportError,
+} from "@/server/lib/analyticsErrors";
 import {
   GscApiError,
   GscNotConnectedError,
@@ -46,10 +49,10 @@ export function isPermanentArchiveError(error: unknown): boolean {
     }
     return [400, 401, 403, 404].includes(error.status);
   }
-  if (error instanceof Ga4ReportError) {
+  if (error instanceof AnalyticsReportError) {
     return (
-      error.code !== "ga4_quota_exhausted" &&
-      error.code !== "ga4_upstream_unavailable"
+      error.code !== AnalyticsErrorCode.Ga4QuotaExhausted &&
+      error.code !== AnalyticsErrorCode.Ga4UpstreamUnavailable
     );
   }
   return false;

@@ -1,7 +1,10 @@
 import type { WorkflowStep, WorkflowStepConfig } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isPermanentArchiveError } from "@/server/features/search-archive/archiveErrors";
-import { Ga4ReportError } from "@/server/lib/ga4Errors";
+import {
+  AnalyticsErrorCode,
+  AnalyticsReportError,
+} from "@/server/lib/analyticsErrors";
 import { GscApiError, GscTokenError } from "@/server/lib/gscErrors";
 import { runSearchArchive } from "./searchArchiveRun";
 
@@ -164,7 +167,11 @@ describe("search archive run", () => {
 
   it("waits out GA4's quota for as long as Google asks, then fetches the month again", async () => {
     mocks.fetchPeriod.mockRejectedValueOnce(
-      new Ga4ReportError("ga4_quota_exhausted", "quota", 120),
+      new AnalyticsReportError(
+        AnalyticsErrorCode.Ga4QuotaExhausted,
+        "quota",
+        120,
+      ),
     );
     const engine = engineStep();
     await runSearchArchive(payload, engine.step);
@@ -176,9 +183,15 @@ describe("search archive run", () => {
 
   it("waits a full hour, at most, when GA4 names no usable wait", async () => {
     mocks.fetchPeriod
-      .mockRejectedValueOnce(new Ga4ReportError("ga4_quota_exhausted", "q", 0))
       .mockRejectedValueOnce(
-        new Ga4ReportError("ga4_quota_exhausted", "q", 7_200),
+        new AnalyticsReportError(AnalyticsErrorCode.Ga4QuotaExhausted, "q", 0),
+      )
+      .mockRejectedValueOnce(
+        new AnalyticsReportError(
+          AnalyticsErrorCode.Ga4QuotaExhausted,
+          "q",
+          7_200,
+        ),
       );
     const engine = engineStep();
     await runSearchArchive(payload, engine.step);
@@ -212,7 +225,7 @@ describe("search archive error classification", () => {
         '{"error":{"errors":[{"reason":"rateLimitExceeded"}]}}',
       ),
       new GscApiError(403, "denied", '{"reason":"quotaExceeded"}'),
-      new Ga4ReportError("ga4_quota_exhausted", "q"),
+      new AnalyticsReportError(AnalyticsErrorCode.Ga4QuotaExhausted, "q"),
     ]) {
       expect(isPermanentArchiveError(error), error.message).toBe(false);
     }
@@ -222,7 +235,10 @@ describe("search archive error classification", () => {
     for (const error of [
       new GscTokenError("revoked"),
       new GscApiError(403, "denied", '{"reason":"forbidden"}'),
-      new Ga4ReportError("ga4_property_inaccessible", "gone"),
+      new AnalyticsReportError(
+        AnalyticsErrorCode.Ga4PropertyInaccessible,
+        "gone",
+      ),
     ]) {
       expect(isPermanentArchiveError(error), error.message).toBe(true);
     }

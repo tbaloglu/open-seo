@@ -1,5 +1,4 @@
-import type { ReactNode } from "react";
-import { ExpandableList } from "@/client/components/ExpandableList";
+import { useState, type ReactNode } from "react";
 import type { getSerpChanges } from "@/serverFunctions/serp-history";
 import { HeldBadge } from "./serpParts";
 
@@ -8,9 +7,9 @@ type KeywordChange = Awaited<
 >["keywords"][number];
 type SetChange = { value: string; persisted: boolean };
 
-const showPosition = (value: number | null) => value ?? "—";
+const showPosition = (value: number | null) => value ?? "–";
 
-const none = <span className="text-muted-foreground">—</span>;
+const none = <span className="rt-dim">–</span>;
 
 function Transition({
   values,
@@ -21,27 +20,13 @@ function Transition({
   held: boolean;
   tone: "up" | "down" | "neutral";
 }) {
-  const toneClass =
-    tone === "up"
-      ? "bg-success/20 text-success"
-      : tone === "down"
-        ? "bg-warning/20 text-warning"
-        : "bg-muted text-foreground";
   const last = values.length - 1;
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs whitespace-nowrap">
+    <span className="rt-serp-move" data-tone={tone}>
       {values.map((value, index) => (
-        <span key={index} className="inline-flex items-center gap-1.5">
-          {index > 0 && <span className="text-muted-foreground/60">→</span>}
-          <span
-            className={
-              index === last
-                ? `rounded px-1.5 py-0.5 font-semibold ${toneClass}`
-                : "text-muted-foreground"
-            }
-          >
-            {value}
-          </span>
+        <span key={index}>
+          {index > 0 && <i aria-hidden>→</i>}
+          {index === last ? <b>{value}</b> : value}
         </span>
       ))}
       {held && <HeldBadge />}
@@ -55,11 +40,7 @@ export function PositionChange({
   position: KeywordChange["position"];
 }) {
   if (position.status === "unchanged") {
-    return (
-      <span className="font-mono text-xs text-muted-foreground">
-        {showPosition(position.to)}
-      </span>
-    );
+    return <span className="rt-dim2">{showPosition(position.to)}</span>;
   }
   const held = position.status === "held";
   const values = held
@@ -76,9 +57,7 @@ export function PositionChange({
           ? "down"
           : "neutral";
   return (
-    <span className="font-mono">
-      <Transition values={values.map(showPosition)} held={held} tone={tone} />
-    </span>
+    <Transition values={values.map(showPosition)} held={held} tone={tone} />
   );
 }
 
@@ -95,8 +74,8 @@ export function AiOverviewChange({
 }) {
   if (aiOverview.status === "unchanged") {
     return (
-      <span className="text-xs text-muted-foreground">
-        {aiOverview.to === "absent" ? "—" : AI_LABELS[aiOverview.to]}
+      <span className="rt-dim2">
+        {aiOverview.to === "absent" ? "–" : AI_LABELS[aiOverview.to]}
       </span>
     );
   }
@@ -137,22 +116,51 @@ export function SetChanges({
   return (
     <ExpandableList
       items={items}
-      className="space-y-0.5 text-xs"
+      className="rt-serp-set"
       renderItem={(item) => (
         <li
           key={`${item.added ? "+" : "-"}${item.value}`}
-          className="flex items-start gap-1.5"
+          data-tone={item.added ? "up" : "down"}
         >
-          <span
-            aria-label={item.added ? "Added" : "Removed"}
-            className={`font-mono font-semibold ${item.added ? "text-success" : "text-warning"}`}
-          >
+          <i aria-label={item.added ? "Added" : "Removed"}>
             {item.added ? "+" : "−"}
-          </span>
-          <span className="break-words">{format(item.value)}</span>
+          </i>
+          <span>{format(item.value)}</span>
           {item.persisted && <HeldBadge />}
         </li>
       )}
     />
+  );
+}
+
+const LIST_LIMIT = 3;
+
+/** The first three items and a "+N more" toggle for the rest. */
+export function ExpandableList<TItem>({
+  items,
+  renderItem,
+  className,
+}: {
+  items: readonly TItem[];
+  /** Returns the `<li>`, with its key. */
+  renderItem: (item: TItem) => ReactNode;
+  className?: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? items : items.slice(0, LIST_LIMIT);
+  return (
+    <>
+      <ul className={className}>{visible.map(renderItem)}</ul>
+      {items.length > LIST_LIMIT ? (
+        <button
+          type="button"
+          className="rt-link"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? "Show less" : `+${items.length - LIST_LIMIT} more`}
+        </button>
+      ) : null}
+    </>
   );
 }

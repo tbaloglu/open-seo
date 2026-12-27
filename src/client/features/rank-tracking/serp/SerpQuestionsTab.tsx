@@ -1,34 +1,31 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { QueryState } from "@/client/components/QueryState";
-import { SkeletonTableRows } from "@/client/components/SkeletonPresets";
-import { DataTableToolbar } from "@/client/components/table/DataTableToolbar";
-import { Button } from "@/client/components/ui/button";
-import { Input } from "@/client/components/ui/input";
+import { MagnifyingGlassIcon, QuestionIcon } from "@phosphor-icons/react";
+import {
+  DataGrid,
+  Pager,
+  Panel,
+  PanelHead,
+  SectionMessage,
+  type GridColumn,
+} from "@/client/components/optic";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/client/components/ui/popover";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/client/components/ui/table";
 import { getSerpQuestionsAndSources } from "@/serverFunctions/serp-history";
-import { RANK_TRACKING_HEADER_CLASS } from "../RankTrackingColumns";
 import {
   OwnBadge,
   runDate,
-  SerpMessage,
+  SerpQuery,
   serpKey,
   type SerpTrackerProps,
 } from "./serpParts";
 
 type Row = { value: string; keywords: string[]; own?: boolean };
+
+const PAGE = 25;
 
 export function SerpQuestionsTab(props: SerpTrackerProps) {
   const [search, setSearch] = useState("");
@@ -45,45 +42,55 @@ export function SerpQuestionsTab(props: SerpTrackerProps) {
     );
 
   return (
-    <QueryState
+    <SerpQuery
       query={query}
-      errorFallback="Failed to load questions and sources"
-      loading={<SkeletonTableRows rows={6} columns={2} className="p-4" />}
+      errorTitle="Couldn't load the questions and sources"
+      columns={["Question", "Keywords"]}
     >
       {(data) =>
-        !data.run ? (
-          <SerpMessage title="No checks yet">
-            Run a check to collect the questions and AI Overview sources Google
-            shows for your keywords.
-          </SerpMessage>
-        ) : !data.run.saved ? (
-          <SerpMessage title="No saved SERP for the latest check">
-            It ran before SERP history was saved. The next check fills this tab.
-          </SerpMessage>
+        !data.run?.saved ? (
+          <Panel>
+            <SectionMessage
+              icon={QuestionIcon}
+              title={
+                data.run
+                  ? "No saved SERP for the latest check"
+                  : "No checks yet"
+              }
+            >
+              {data.run
+                ? "It ran before SERP history was saved. The next check fills this tab."
+                : "Run a check to collect the questions and AI Overview sources Google shows for your keywords."}
+            </SectionMessage>
+          </Panel>
         ) : (
           <>
-            <DataTableToolbar>
-              <Input
-                aria-label="Search questions and sources"
-                className="h-7 w-64"
-                placeholder="Search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-              <span className="text-sm text-muted-foreground">
-                Check of {runDate(data.run.startedAt)} &middot; {data.keywords}{" "}
-                keyword{data.keywords === 1 ? "" : "s"}
+            <div className="rt-serp-pick">
+              <label className="o-field">
+                <MagnifyingGlassIcon aria-hidden />
+                <input
+                  aria-label="Search questions and sources"
+                  placeholder="Search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </label>
+              <span>
+                Check of {runDate(data.run.startedAt)} · {data.keywords} keyword
+                {data.keywords === 1 ? "" : "s"}
               </span>
-            </DataTableToolbar>
-            <div className="grid gap-4 p-4 lg:grid-cols-2">
-              <CountTable
+            </div>
+            <div className="rt-serp-pair">
+              <CountPanel
+                key={`questions-${needle}`}
                 title="People Also Ask"
                 column="Question"
                 rows={data.questions.filter(matches)}
                 total={data.questions.length}
                 empty="No People Also Ask questions in this check."
               />
-              <CountTable
+              <CountPanel
+                key={`sources-${needle}`}
                 title="AI Overview sources"
                 column="Domain"
                 rows={data.sources.filter(matches)}
@@ -94,11 +101,11 @@ export function SerpQuestionsTab(props: SerpTrackerProps) {
           </>
         )
       }
-    </QueryState>
+    </SerpQuery>
   );
 }
 
-function CountTable({
+function CountPanel({
   title,
   column,
   rows,
@@ -111,59 +118,58 @@ function CountTable({
   total: number;
   empty: string;
 }) {
-  return (
-    <section className="space-y-2">
-      <h3 className="text-sm font-semibold">
-        {title}{" "}
-        <span className="font-normal text-muted-foreground">
-          {rows.length === total ? total : `${rows.length} of ${total}`}
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE));
+  const columns: GridColumn<Row>[] = [
+    {
+      id: "value",
+      header: column,
+      width: "minmax(0, 1fr)",
+      cell: (row) => (
+        <span className="rt-serp-site" data-own={row.own ? "" : undefined}>
+          <span title={row.value}>{row.value}</span>
+          {row.own && <OwnBadge />}
         </span>
-      </h3>
-      <div className="overflow-hidden rounded-lg border border-border">
-        <Table containerClassName="max-h-[32rem]">
-          <TableHeader className="sticky top-0 z-10 bg-card">
-            <TableRow>
-              <TableHead className={RANK_TRACKING_HEADER_CLASS}>
-                {column}
-              </TableHead>
-              <TableHead
-                className={`text-right ${RANK_TRACKING_HEADER_CLASS}`}
-                title="Tracked keywords whose SERP showed it"
-              >
-                Keywords
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.value}>
-                <TableCell className="whitespace-normal">
-                  <span className="flex items-center gap-2">
-                    <span className={row.own ? "font-semibold" : undefined}>
-                      {row.value}
-                    </span>
-                    {row.own && <OwnBadge />}
-                  </span>
-                </TableCell>
-                <TableCell className="text-right">
-                  <KeywordsPopover keywords={row.keywords} />
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && (
-              <TableRow>
-                <TableCell
-                  colSpan={2}
-                  className="py-8 text-center text-muted-foreground"
-                >
-                  {total === 0 ? empty : "No matches."}
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </div>
-    </section>
+      ),
+    },
+    {
+      id: "keywords",
+      header: "Keywords",
+      help: "Tracked keywords whose SERP showed it",
+      width: "96px",
+      align: "end",
+      cell: (row) => <KeywordsPopover keywords={row.keywords} />,
+    },
+  ];
+  return (
+    <Panel>
+      <PanelHead
+        title={title}
+        count={rows.length === total ? total : `${rows.length} of ${total}`}
+      />
+      {rows.length === 0 ? (
+        <SectionMessage
+          compact
+          divider
+          title={total === 0 ? empty : "No matches"}
+        />
+      ) : (
+        <DataGrid
+          label={title}
+          columns={columns}
+          rows={rows.slice((page - 1) * PAGE, page * PAGE)}
+          getRowId={(row) => row.value}
+        />
+      )}
+      {pageCount > 1 ? (
+        <footer className="o-res-foot">
+          <span />
+          <div className="o-right">
+            <Pager page={page} pageCount={pageCount} onPage={setPage} />
+          </div>
+        </footer>
+      ) : null}
+    </Panel>
   );
 }
 
@@ -173,10 +179,9 @@ function KeywordsPopover({ keywords }: { keywords: string[] }) {
     <Popover>
       <PopoverTrigger
         render={
-          <Button
-            variant="ghost"
-            size="xs"
-            className="tabular-nums"
+          <button
+            type="button"
+            className="o-btn o-btn-quiet o-sm"
             aria-label={`${keywords.length} keyword${keywords.length === 1 ? "" : "s"}: show them`}
           />
         }

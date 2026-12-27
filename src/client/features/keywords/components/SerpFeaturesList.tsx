@@ -1,4 +1,3 @@
-import { Badge } from "@/client/components/ui/badge";
 import type { SerpFeature } from "@/types/keywords";
 
 const FEATURE_LABELS: Record<string, string> = {
@@ -32,42 +31,29 @@ export function SerpFeaturesList({ features }: { features: SerpFeature[] }) {
   if (features.length === 0) return null;
 
   return (
-    <section
-      aria-label="SERP features"
-      className="border-t border-border px-4 py-3 xl:max-h-64 xl:overflow-y-auto"
-    >
-      <h4 className="mb-2 text-xs font-semibold">SERP features</h4>
-      <dl className="flex flex-col gap-3">
+    <section aria-label="SERP features" className="o-serp-features">
+      <h4 className="o-hint">Also on the page</h4>
+      <dl>
         {features.map((feature) => (
-          <div key={feature.type} className="flex flex-col gap-1">
-            <dt className="text-xs font-medium">
-              {featureLabel(feature.type)}
-            </dt>
-            <dd className="text-xs text-muted-foreground">
-              {feature.details.length === 0 ? (
-                "On the page"
-              ) : CHIP_TYPES.has(feature.type) ? (
-                <div className="flex flex-wrap gap-1">
+          <div key={feature.type}>
+            <dt>{featureLabel(feature.type)}</dt>
+            {feature.details.length === 0 ? null : CHIP_TYPES.has(
+                feature.type,
+              ) ? (
+              <dd className="o-serp-feature-chips">
+                {feature.details.map((detail) => (
+                  <span key={detail}>{detail}</span>
+                ))}
+              </dd>
+            ) : (
+              <dd>
+                <ul>
                   {feature.details.map((detail) => (
-                    <Badge
-                      key={detail}
-                      variant="outline"
-                      className="h-auto max-w-full font-normal whitespace-normal text-muted-foreground"
-                    >
-                      {detail}
-                    </Badge>
-                  ))}
-                </div>
-              ) : (
-                <ul className="flex list-disc flex-col gap-0.5 pl-4">
-                  {feature.details.map((detail) => (
-                    <li key={detail} className="break-words">
-                      {detail}
-                    </li>
+                    <li key={detail}>{detail}</li>
                   ))}
                 </ul>
-              )}
-            </dd>
+              </dd>
+            )}
           </div>
         ))}
       </dl>

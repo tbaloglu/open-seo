@@ -17,6 +17,7 @@ import type * as WorkspaceMergeModule from "./workspace-merge";
 
 const mockEnv = vi.hoisted(
   () =>
+    // oxlint-disable-next-line typescript/no-unnecessary-type-assertion -- gives mockEnv its optional AUTH_MODE
     ({ DATABASE_PROVIDER: "d1" }) as {
       DATABASE_PROVIDER: string;
       AUTH_MODE?: string;
@@ -78,6 +79,11 @@ beforeAll(async () => {
       connected_by_user_id TEXT NOT NULL
     );
     CREATE TABLE ga4_connections (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      organization_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE
+    );
+    CREATE TABLE analytics_key_connections (
       id TEXT PRIMARY KEY,
       project_id TEXT NOT NULL,
       organization_id TEXT NOT NULL REFERENCES organization(id) ON DELETE CASCADE

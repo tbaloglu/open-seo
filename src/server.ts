@@ -2,13 +2,9 @@ import {
   createStartHandler,
   defaultStreamHandler,
 } from "@tanstack/react-start/server";
-import { routeAgentRequest } from "agents";
 import { env as workerEnv } from "cloudflare:workers";
 import { everyApp } from "@every-app/sdk/server";
 import { serveEveryAppRequest } from "@/server/lib/gateway-attribution";
-import { resolveUserContextFromHeaders } from "@/middleware/ensure-user/resolve";
-import { ProjectRepository } from "@/server/features/projects/repositories/ProjectRepository";
-import { SamSessionRepository } from "@/server/features/sam/SamSessionRepository";
 import { runScheduledRankChecks } from "@/server/features/rank-tracking/services/scheduledRankChecks";
 import { reconcileStaleAudits } from "@/server/features/audit/services/auditReconciler";
 import { sendFirstAuditEmails } from "@/server/features/audit/services/firstAuditEmails";
@@ -18,10 +14,7 @@ import {
   setRuntimeAuthMode,
   usesBetterAuth,
 } from "@/lib/auth-mode";
-import {
-  createOpenSeoOAuthProvider,
-  type OpenSeoOAuthEnv,
-} from "@/server/mcp/oauth-provider";
+import { createOpenSeoOAuthProvider } from "@/server/mcp/oauth-provider";
 import { requestWithPublicOrigin } from "@/server/mcp/public-origin";
 import { MCP_ROUTE } from "@/server/mcp/context";
 import { withPgClient } from "@/db";
@@ -32,6 +25,10 @@ import {
   handleAutumnWebhookRequest,
 } from "@/server/billing/autumn-webhook";
 import {
+  LOOPS_WEBHOOK_PATH,
+  handleLoopsWebhookRequest,
+} from "@/server/email/loops-webhook";
+import {
   STRIPE_PROJECTS_PATH_PREFIX,
   handleStripeProjectsRequest,
 } from "@/server/stripe-projects/handler";
@@ -39,7 +36,7 @@ import { sweepDubReferredOrganizations } from "@/server/referrals/dub";
 import { maybeSendSelfHostHeartbeat } from "@/server/lib/self-host-telemetry";
 import { handleOperatorRequest } from "@/server/standalone/admin";
 import { handleImport, isLegacyImportActive } from "@/server/standalone/import";
-import { EVERY_APP_TRANSFER_PATH } from "@/server/features/every-app-transfer/protocol";
+import { hasRecentEveryAppImport } from "@/server/everyapp/recentImport";
 import { hasOperatorSecret } from "@/server/standalone/operator-auth";
 
 const startHandler = createStartHandler(defaultStreamHandler);
@@ -78,7 +75,6 @@ async function appFetch(request: Request): Promise<Response> {
         "Content-Security-Policy-Report-Only",
         reportOnlyCsp({
           nonce: cspNonce,
-          host: new URL(request.url).host,
           posthogHost: workerEnv.POSTHOG_HOST,
         }),
       );
@@ -92,62 +88,6 @@ async function appFetch(request: Request): Promise<Response> {
 }
 
 const openSeoOAuthProvider = createOpenSeoOAuthProvider(appFetch);
-
-// Authorize a SAM agent connection in the Worker, before it reaches the Durable
-// Object. The DO instance name is the sessionId (set client-side); we resolve
-// the session here and authorize the caller against the session's project via
-// the same canonical project-access check the rest of the app uses, so the DO
-// can trust its `name` and derive org/project/user from the session row.
-// Returning a Response rejects; void lets it through.
-async function authorizeSamChat(
-  request: Request,
-  sessionId: string,
-): Promise<Response | undefined> {
-  let context;
-  try {
-    context = await resolveUserContextFromHeaders(request.headers);
-  } catch {
-    return new Response("Unauthorized", { status: 401 });
-  }
-  const session = await SamSessionRepository.getActiveSession(
-    sessionId,
-    context.userId,
-  );
-  const project = session
-    ? await ProjectRepository.getProjectForOrganization(
-        session.projectId,
-        context.organizationId,
-      )
-    : null;
-  if (!session || !project) {
-    return new Response("Forbidden", { status: 403 });
-  }
-  return undefined;
-}
-
-// The chat DO lives behind /agents/*. Dispatch on the DO binding partyserver
-// resolved for the request (rather than re-parsing the path), and fail closed
-// on anything unrecognized.
-function authorizeChatAgent(
-  request: Request,
-  lobby: { className: string; name: string },
-): Promise<Response | undefined> | Response {
-  if (lobby.className === "SAM_CHAT") {
-    return authorizeSamChat(request, lobby.name);
-  }
-  return new Response("Forbidden", { status: 403 });
-}
-
-// Route /agents/* to the SAM chat DO. Auth happens here (both the WS upgrade
-// and any HTTP message-history fetch), keeping it off the OAuth wrapper and
-// TanStack route guard below.
-async function routeChatAgents(request: Request, env: Env): Promise<Response> {
-  const response = await routeAgentRequest(request, env, {
-    onBeforeConnect: (req, lobby) => authorizeChatAgent(req, lobby),
-    onBeforeRequest: (req, lobby) => authorizeChatAgent(req, lobby),
-  });
-  return response ?? new Response("Not found", { status: 404 });
-}
 
 function fetch(
   request: Request,
@@ -178,18 +118,11 @@ async function handleEveryAppRequest(
     return everyAppTools.fetch(request, env, ctx);
   }
   // everyApp() also drops any Set-Cookie on the way out.
-  return everyApp<Env>(async (verified, _env, _ctx, user) => {
-    // The one public route (everyapp.config.ts): a self-hosted install
-    // moving here, gated by the transfer code's secret, not a member.
-    if (new URL(verified.url).pathname === EVERY_APP_TRANSFER_PATH) {
-      const { EveryAppTransferReceiver } =
-        await import("@/server/features/every-app-transfer/EveryAppTransferReceiver");
-      return EveryAppTransferReceiver.handleTransferRequest(verified);
-    }
-    return serveEveryAppRequest(verified, user, () =>
+  return everyApp<Env>((verified, _env, _ctx, user) =>
+    serveEveryAppRequest(verified, user, () =>
       handleAppRequest(verified, env, ctx),
-    );
-  }).fetch(request, env, ctx);
+    ),
+  ).fetch(request, env, ctx);
 }
 
 function handleFetch(
@@ -235,12 +168,12 @@ async function handleAppRequest(
     );
   }
 
-  if (pathname.startsWith("/agents/")) {
-    return routeChatAgents(publicRequest, env);
-  }
-
   if (isHostedAuthMode(authMode) && pathname === AUTUMN_WEBHOOK_PATH) {
     return handleAutumnWebhookRequest(publicRequest);
+  }
+
+  if (isHostedAuthMode(authMode) && pathname === LOOPS_WEBHOOK_PATH) {
+    return handleLoopsWebhookRequest(publicRequest);
   }
 
   if (
@@ -251,11 +184,7 @@ async function handleAppRequest(
   }
 
   if (usesBetterAuth(authMode)) {
-    return openSeoOAuthProvider.fetch(
-      publicRequest,
-      env as OpenSeoOAuthEnv,
-      ctx,
-    );
+    return openSeoOAuthProvider.fetch(publicRequest, env, ctx);
   }
 
   if (
@@ -278,14 +207,24 @@ export { RankCheckWorkflow } from "./server/workflows/RankCheckWorkflow";
 export { AiVisibilityWorkflow } from "./server/workflows/AiVisibilityWorkflow";
 export { LocalRankWorkflow } from "./server/workflows/LocalRankWorkflow";
 export { SearchArchiveWorkflow } from "./server/workflows/SearchArchiveWorkflow";
-// Durable Object class for the SAM in-app agent (Agents SDK).
-export { SamChatAgent } from "./server/features/sam/SamChatAgent";
+export { WeeklyReportWorkflow } from "./server/workflows/WeeklyReportWorkflow";
+export { SearchNotificationsWorkflow } from "./server/workflows/SearchNotificationsWorkflow";
+export { RetiredChatStorage as SamChatAgent } from "./server/account-deletion/RetiredChatStorage";
+export { AgentTurn } from "./server/features/agent/AgentTurn";
 
 // Daily OAuth KV garbage collection; must match a trigger in wrangler.jsonc.
 const MCP_OAUTH_PURGE_CRON = "17 3 * * *";
 
 export default {
   fetch,
+  async queue(batch: MessageBatch, env: Env) {
+    const { consumeScheduledCloro } =
+      await import("./server/lib/cloro/scheduled");
+    for (const message of batch.messages) {
+      await consumeScheduledCloro(message, env.KV);
+      message.ack();
+    }
+  },
   async scheduled(
     controller: ScheduledController,
     env: Env,
@@ -293,21 +232,18 @@ export default {
   ) {
     // A legacy Docker import owns the database until it finishes.
     if (hasOperatorSecret() && (await isLegacyImportActive())) return;
-    // So does a move from a self-hosted install: a tracker that arrived
-    // before its keywords would run half a check.
-    if (getAuthMode(env.AUTH_MODE) === "everyapp") {
-      const { EveryAppTransferReceiver } =
-        await import("@/server/features/every-app-transfer/EveryAppTransferReceiver");
-      if (await EveryAppTransferReceiver.isTransferRunning()) return;
-    }
+    // Keep the previous one-hour pause during upgrades from the old importer.
+    if (
+      getAuthMode(env.AUTH_MODE) === "everyapp" &&
+      (await withPgClient(hasRecentEveryAppImport))
+    )
+      return;
     if (controller.cron === MCP_OAUTH_PURGE_CRON) {
       const authMode = getAuthMode(env.AUTH_MODE);
       // Only the modes with their own accounts run the OAuth provider (and
       // have OAUTH_KV bound).
       if (usesBetterAuth(authMode)) {
-        const result = await openSeoOAuthProvider.purgeExpiredData(
-          env as OpenSeoOAuthEnv,
-        );
+        const result = await openSeoOAuthProvider.purgeExpiredData(env);
         console.log("[mcp-oauth] purged expired OAuth data", result);
       }
       if (isHostedAuthMode(authMode)) {
@@ -362,7 +298,17 @@ export default {
     // the organization that owns the tracker, which every gateway call the
     // run makes names (gateway-attribution.ts).
     const checks = await Promise.allSettled([
+      withPgClient(async () => {
+        const { runScheduledSiteAudits } =
+          await import("@/server/features/audit/services/scheduledSiteAudits");
+        await runScheduledSiteAudits();
+      }),
       withPgClient(() => runScheduledRankChecks(env)),
+      withPgClient(async () => {
+        const { runScheduledLocalChecks } =
+          await import("@/server/features/local-seo/services/scheduledLocalChecks");
+        await runScheduledLocalChecks();
+      }),
       withPgClient(async () => {
         const { runScheduledAiVisibility } =
           await import("@/server/features/ai-visibility/services/scheduledAiVisibility");
@@ -375,6 +321,15 @@ export default {
         const { runScheduledSearchArchive } =
           await import("@/server/features/search-archive/scheduledSearchArchive");
         await runScheduledSearchArchive();
+      }),
+      import("@/server/features/notifications/searchNotifications").then(
+        ({ enqueueSearchNotifications }) =>
+          enqueueSearchNotifications(env, new Date(controller.scheduledTime)),
+      ),
+      withPgClient(async () => {
+        const { enqueueWeeklyReportWorkflow } =
+          await import("@/server/features/weekly-report/sendWeeklyReports");
+        await enqueueWeeklyReportWorkflow(env);
       }),
     ]);
     for (const result of checks)

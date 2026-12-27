@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { BatchStatement } from "@/db/runBatch";
 import { getSavedKeywords, saveKeywords } from "./saved-keywords";
 
 const { testDb } = await vi.hoisted(async () => {
@@ -9,7 +10,13 @@ const { testDb } = await vi.hoisted(async () => {
 
 vi.mock("cloudflare:workers", () => ({ env: { DATABASE_PROVIDER: "d1" } }));
 vi.mock("@/db", () => ({ db: testDb.db }));
-vi.mock("@/db/runBatch", () => ({ runBatch: testDb.runBatch }));
+vi.mock("@/db/runBatch", () => ({
+  runBatch: testDb.runBatch,
+  executeInBatches: <T>(
+    items: T[],
+    build: (tx: typeof testDb.db, item: T) => BatchStatement,
+  ) => testDb.runBatch(() => items.map((item) => build(testDb.db, item))),
+}));
 vi.mock("@/server/lib/runtime-env", () => ({
   isHostedServerAuthMode: async () => false,
 }));

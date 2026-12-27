@@ -1,17 +1,5 @@
 import { lowercaseKeyword } from "@/shared/text-match";
-import {
-  createDataforseoClient,
-  fetchKeywordMetricsForList,
-} from "@/server/lib/dataforseo";
-import {
-  getKeywordDataCountryCode,
-  resolveKeywordDataLanguage,
-} from "@/shared/keyword-locations";
-import {
-  legacyTurkicLowercase,
-  withoutStrayDot,
-  writtenBeforeLegacyCutoff,
-} from "@/server/lib/legacy-keyword-text";
+import { newKeywordRows } from "@/server/features/rank-tracking/services/newKeywordRows";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import type { rankTrackingKeywords } from "@/db/schema";
 import {
@@ -19,12 +7,24 @@ import {
   getPaidPlanId,
   type BillingCustomerContext,
 } from "@/server/billing/subscription";
+import {
+  createDataforseoClient,
+  fetchKeywordMetricsForList,
+} from "@/server/lib/dataforseo";
 import { AppError } from "@/server/lib/errors";
+import {
+  getSerpPricing,
+  quoteRankCheck,
+  resolveRankCheckSerpPlan,
+} from "@/server/lib/serp-provider";
 import { isHostedServerAuthMode } from "@/server/lib/runtime-env";
+import {
+  getKeywordDataCountryCode,
+  resolveKeywordDataLanguage,
+} from "@/shared/keyword-locations";
 import {
   BASE_KEYWORDS_PER_CONFIG,
   devicesCount,
-  estimateRankCheckCredits,
   estimateScheduledRankCheckCredits,
   isScheduledRankTrackingInterval,
   keywordsPerConfigForPlan,
@@ -60,47 +60,7 @@ async function addKeywords(
   const config = await getValidatedConfig(configId, projectId);
   const existing = await RankTrackingRepository.getKeywordsForConfig(configId);
 
-  const existingKeywords = new Set(existing.map((kw) => kw.keyword));
-  // Rows from the older plain toLowerCase(): "i\u0307stanbul" (from
-  // "İstanbul") is "istanbul", and in Turkish a row written before the
-  // cutoff as "isparta" is what "Isparta" (now "ısparta") stored.
-  for (const kw of existing) {
-    if (!kw.matchCase) existingKeywords.add(withoutStrayDot(kw.keyword));
-  }
-  const rowByText = new Map(existing.map((kw) => [kw.keyword, kw]));
-  const normalize = (raw: string) =>
-    matchCase ? raw.trim() : lowercaseKeyword(raw.trim(), config.languageCode);
-  // "kir" asked for next to "KIR" is its own keyword, never the old twin.
-  const requested = new Set(keywords.map(normalize));
-  const seen = new Set<string>();
-  const newRows: (typeof rankTrackingKeywords.$inferInsert)[] = [];
-
-  for (const raw of keywords) {
-    const normalized = normalize(raw);
-    const legacy = matchCase
-      ? null
-      : legacyTurkicLowercase(raw, config.languageCode);
-    const legacyRow =
-      legacy && !requested.has(legacy) ? rowByText.get(legacy) : undefined;
-    if (
-      normalized &&
-      !seen.has(normalized) &&
-      !existingKeywords.has(normalized) &&
-      !(
-        legacyRow &&
-        !legacyRow.matchCase &&
-        writtenBeforeLegacyCutoff(legacyRow.createdAt)
-      )
-    ) {
-      seen.add(normalized);
-      newRows.push({
-        id: crypto.randomUUID(),
-        configId,
-        keyword: normalized,
-        matchCase,
-      });
-    }
-  }
+  const newRows = newKeywordRows({ config, existing, keywords, matchCase });
 
   // A tracker already over its limit (after a downgrade) keeps its keywords
   // and its checks; it only takes no new ones.
@@ -122,11 +82,15 @@ async function addKeywords(
   let scheduledEstimate:
     | ReturnType<typeof estimateScheduledRankCheckCredits>
     | undefined;
-  if (rows.length > 0 && scheduleInterval) {
+  const pricing =
+    rows.length > 0 && scheduleInterval ? await getSerpPricing(config) : null;
+  if (pricing && scheduleInterval) {
     scheduledEstimate = estimateScheduledRankCheckCredits(
-      [...existing, ...rows].map((kw) => kw.keyword),
-      config.devices,
-      config.serpDepth,
+      quoteRankCheck(
+        pricing,
+        [...existing, ...rows].map((kw) => kw.keyword),
+        config,
+      ),
       scheduleInterval,
     );
     if (
@@ -145,7 +109,7 @@ async function addKeywords(
       : [];
 
   if (
-    scheduledEstimate &&
+    pricing &&
     scheduleInterval &&
     addedIds.length > 0 &&
     approval.kind === "credit_ceiling"
@@ -153,9 +117,11 @@ async function addKeywords(
     const persisted =
       await RankTrackingRepository.getKeywordsForConfig(configId);
     scheduledEstimate = estimateScheduledRankCheckCredits(
-      persisted.map((kw) => kw.keyword),
-      config.devices,
-      config.serpDepth,
+      quoteRankCheck(
+        pricing,
+        persisted.map((kw) => kw.keyword),
+        config,
+      ),
       scheduleInterval,
     );
     if (
@@ -170,14 +136,228 @@ async function addKeywords(
   return { added: addedIds.length, addedIds, scheduledEstimate, overLimit };
 }
 
-/** Volume, difficulty and CPC for every keyword in a tracker. */
-async function refreshMetrics(
+async function removeKeywords(
+  configId: string,
+  projectId: string,
+  keywordIds: string[],
+) {
+  await getValidatedConfig(configId, projectId);
+  const uniqueIds = [...new Set(keywordIds)];
+  const removedIds = await RankTrackingRepository.removeKeywordsFromConfig(
+    uniqueIds,
+    configId,
+  );
+  return { removed: removedIds.length, removedIds };
+}
+
+async function setKeywordsPinned(
+  configId: string,
+  projectId: string,
+  keywordIds: string[],
+  pinned: boolean,
+) {
+  await getValidatedConfig(configId, projectId);
+  const updatedIds = await RankTrackingRepository.setKeywordsPinned(
+    [...new Set(keywordIds)],
+    configId,
+    pinned,
+  );
+  return { updated: updatedIds.length, updatedIds };
+}
+
+async function estimateCost(
+  configId: string,
+  projectId: string,
+  organizationId: string,
+  additionalKeywords: readonly string[] = [],
+  requestedSchedule?: "daily" | "weekly" | "monthly",
+) {
+  const config = await getValidatedConfig(configId, projectId);
+  const existing = await RankTrackingRepository.getKeywordsForConfig(configId);
+  const existingKeywordCount = existing.length;
+  const limit = await keywordLimit(
+    organizationId,
+    existingKeywordCount + additionalKeywords.length,
+  );
+  const keywords = [
+    ...existing.map((kw) => kw.keyword),
+    ...additionalKeywords,
+  ].slice(0, Math.max(existingKeywordCount, limit));
+  const keywordCount = keywords.length;
+  const { costUsd, costCredits, pricing } = await resolveRankCheckSerpPlan(
+    config,
+    keywords,
+  );
+  const scheduleInterval = requestedSchedule ?? config.scheduleInterval;
+  return {
+    costUsd,
+    costCredits,
+    keywordCount,
+    devicesCount: devicesCount(config.devices),
+    totalChecks: keywordCount * devicesCount(config.devices),
+    existingKeywordCount,
+    additionalKeywordCount: keywordCount - existingKeywordCount,
+    scheduledEstimate: isScheduledRankTrackingInterval(scheduleInterval)
+      ? estimateScheduledRankCheckCredits(
+          quoteRankCheck(pricing, keywords, config),
+          scheduleInterval,
+        )
+      : undefined,
+  };
+}
+
+async function previewCost(input: {
+  projectId: string;
+  configId?: string;
+  locationCode: number;
+  devices: "desktop" | "mobile" | "both";
+  serpDepth: number;
+}) {
+  const pricing = await getSerpPricing(input);
+  if (input.configId) {
+    await getValidatedConfig(input.configId, input.projectId);
+    const rows = await RankTrackingRepository.getKeywordsForConfig(
+      input.configId,
+    );
+    if (rows.length) {
+      const cost = quoteRankCheck(
+        pricing,
+        rows.map((row) => row.keyword),
+        input,
+      );
+      return {
+        keywordCount: rows.length,
+        perCheck: cost.costUsd,
+        perScheduledCheck: cost.costUsd,
+      };
+    }
+  }
+  // The form shows a single plain keyword and a 50-keyword monthly example.
+  return {
+    keywordCount: 0,
+    perCheck: quoteRankCheck(pricing, [""], input).costUsd,
+    perScheduledCheck: quoteRankCheck(
+      pricing,
+      Array<string>(50).fill(""),
+      input,
+    ).costUsd,
+  };
+}
+
+export async function getValidatedConfig(configId: string, projectId: string) {
+  const config = await RankTrackingRepository.getConfigById({
+    configId,
+    projectId,
+  });
+  if (!config) {
+    throw new AppError("NOT_FOUND", "Rank tracking config not found");
+  }
+  return config;
+}
+
+function scheduledApprovalError(
+  scheduleInterval: "daily" | "weekly" | "monthly",
+  estimate: ReturnType<typeof estimateScheduledRankCheckCredits>,
+) {
+  return new AppError(
+    "VALIDATION_ERROR",
+    `Adding these keywords would make each ${scheduleInterval} scheduled check cost up to ${estimate.costCredits} credits including retries (~$${estimate.costUsd.toFixed(4)} per check; up to ~${estimate.monthlyCostCredits} credits/month). Call estimate_rank_tracker_cost with additionalKeywords, show the recurring estimate to the user, then retry with maxEstimatedScheduledCheckCredits set to the approved per-check estimate.`,
+  );
+}
+
+async function prepareCopiedKeywords(input: {
+  sourceConfigId: string;
+  targetConfigId: string;
+  targetLanguageCode: string;
+  projectId: string;
+  organizationId: string;
+  loadExistingTargetKeywords: boolean;
+}) {
+  const {
+    sourceConfigId,
+    targetConfigId,
+    targetLanguageCode,
+    projectId,
+    organizationId,
+    loadExistingTargetKeywords,
+  } = input;
+  const sourceConfig = await getValidatedConfig(sourceConfigId, projectId);
+  if (sourceConfig.id === targetConfigId) {
+    return {
+      rows: [] as (typeof rankTrackingKeywords.$inferInsert)[],
+      overLimit: undefined,
+    };
+  }
+
+  const [sourceKeywords, existing] = await Promise.all([
+    RankTrackingRepository.getKeywordsForConfig(sourceConfigId),
+    loadExistingTargetKeywords
+      ? RankTrackingRepository.getKeywordsForConfig(targetConfigId)
+      : Promise.resolve([]),
+  ]);
+  if (sourceKeywords.length === 0) {
+    return {
+      rows: [] as (typeof rankTrackingKeywords.$inferInsert)[],
+      overLimit: undefined,
+    };
+  }
+
+  const existingKeywords = new Set(existing.map((kw) => kw.keyword));
+  const seen = new Set<string>();
+  const newRows: (typeof rankTrackingKeywords.$inferInsert)[] = [];
+
+  for (const source of sourceKeywords) {
+    const normalized = source.matchCase
+      ? source.keyword
+      : source.keyword.toLocaleLowerCase(targetLanguageCode);
+    if (
+      normalized &&
+      !seen.has(normalized) &&
+      !existingKeywords.has(normalized) &&
+      (source.matchCase || !existingKeywords.has(source.keyword.toLowerCase()))
+    ) {
+      seen.add(normalized);
+      // Metrics are location-scoped, so leave them blank for the target's
+      // refresh instead of leaking source-location volume or CPC.
+      newRows.push({
+        id: crypto.randomUUID(),
+        configId: targetConfigId,
+        keyword: normalized,
+        matchCase: source.matchCase,
+        pinnedAt: source.pinnedAt,
+      });
+    }
+  }
+
+  const limit = await keywordLimit(
+    organizationId,
+    existing.length + newRows.length,
+  );
+  const rows = newRows.slice(0, Math.max(0, limit - existing.length));
+  const overLimit =
+    rows.length < newRows.length
+      ? { limit, notAdded: newRows.length - rows.length }
+      : undefined;
+
+  return { rows, overLimit };
+}
+
+export async function requireRankCheckAccess(organizationId: string) {
+  if (!(await isHostedServerAuthMode())) return;
+  if (await customerHasPaidPlan(organizationId)) return;
+  throw new AppError(
+    "PAYMENT_REQUIRED",
+    "Rank checks need a paid OpenSEO plan, and this account doesn't have one.",
+  );
+}
+
+async function refreshKeywordMetrics(
   configId: string,
   projectId: string,
   billingCustomer: BillingCustomerContext,
 ): Promise<{ updated: number }> {
-  await requireRankCheckAccess(billingCustomer.organizationId);
   const config = await getValidatedConfig(configId, projectId);
+  await requireRankCheckAccess(billingCustomer.organizationId);
   const keywords = await RankTrackingRepository.getKeywordsForConfig(configId);
   if (keywords.length === 0) return { updated: 0 };
 
@@ -226,117 +406,12 @@ async function refreshMetrics(
   return { updated: updates.length };
 }
 
-/** Paid hosted plans only; self-hosters always can. */
-export async function requireRankCheckAccess(organizationId: string) {
-  if (!(await isHostedServerAuthMode())) return;
-  if (await customerHasPaidPlan(organizationId)) return;
-  throw new AppError(
-    "PAYMENT_REQUIRED",
-    "Upgrade to the paid plan to run rank checks",
-  );
-}
-
-async function removeKeywords(
-  configId: string,
-  projectId: string,
-  keywordIds: string[],
-) {
-  await getValidatedConfig(configId, projectId);
-  const uniqueIds = [...new Set(keywordIds)];
-  const removedIds = await RankTrackingRepository.removeKeywordsFromConfig(
-    uniqueIds,
-    configId,
-  );
-  return { removed: removedIds.length, removedIds };
-}
-
-async function setKeywordsPinned(
-  configId: string,
-  projectId: string,
-  keywordIds: string[],
-  pinned: boolean,
-) {
-  await getValidatedConfig(configId, projectId);
-  const updatedIds = await RankTrackingRepository.setKeywordsPinned(
-    [...new Set(keywordIds)],
-    configId,
-    pinned,
-  );
-  return { updated: updatedIds.length, updatedIds };
-}
-
-async function estimateCost(
-  configId: string,
-  projectId: string,
-  organizationId: string,
-  additionalKeywords: readonly string[] = [],
-) {
-  const config = await getValidatedConfig(configId, projectId);
-  const existing = await RankTrackingRepository.getKeywordsForConfig(configId);
-  const existingKeywordCount = existing.length;
-  const limit = await keywordLimit(
-    organizationId,
-    existingKeywordCount + additionalKeywords.length,
-  );
-  const keywords = [
-    ...existing.map((kw) => kw.keyword),
-    ...additionalKeywords,
-  ].slice(0, Math.max(existingKeywordCount, limit));
-  const keywordCount = keywords.length;
-  const { costUsd, costCredits } = estimateRankCheckCredits(
-    keywords,
-    config.devices,
-    config.serpDepth,
-  );
-  const scheduleInterval = isScheduledRankTrackingInterval(
-    config.scheduleInterval,
-  )
-    ? config.scheduleInterval
-    : null;
-  return {
-    costUsd,
-    costCredits,
-    keywordCount,
-    devicesCount: devicesCount(config.devices),
-    totalChecks: keywordCount * devicesCount(config.devices),
-    existingKeywordCount,
-    additionalKeywordCount: keywordCount - existingKeywordCount,
-    scheduledEstimate: scheduleInterval
-      ? estimateScheduledRankCheckCredits(
-          keywords,
-          config.devices,
-          config.serpDepth,
-          scheduleInterval,
-        )
-      : undefined,
-  };
-}
-
-async function getValidatedConfig(configId: string, projectId: string) {
-  const config = await RankTrackingRepository.getConfigById({
-    configId,
-    projectId,
-  });
-  if (!config) {
-    throw new AppError("NOT_FOUND", "Rank tracking config not found");
-  }
-  return config;
-}
-
-function scheduledApprovalError(
-  scheduleInterval: "daily" | "weekly" | "monthly",
-  estimate: ReturnType<typeof estimateScheduledRankCheckCredits>,
-) {
-  return new AppError(
-    "VALIDATION_ERROR",
-    `Adding these keywords would make each ${scheduleInterval} scheduled check cost up to ${estimate.costCredits} credits including retries (~$${estimate.costUsd.toFixed(4)} per check; up to ~${estimate.monthlyCostCredits} credits/month). Call estimate_rank_tracker_cost with additionalKeywords, show the recurring estimate to the user, then retry with maxEstimatedScheduledCheckCredits set to the approved per-check estimate.`,
-  );
-}
-
 export const RankTrackingKeywordService = {
+  previewCost,
   addKeywords,
+  prepareCopiedKeywords,
   removeKeywords,
   setKeywordsPinned,
   estimateCost,
-  refreshMetrics,
+  refreshKeywordMetrics,
 };

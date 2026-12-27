@@ -138,11 +138,7 @@ export const getKeywordGapTool = {
         `/p/${args.projectId}/domain`,
         domain ? { domain } : undefined,
       );
-    const connectUrl = buildConnectGscUrl(
-      context.baseUrl,
-      args.projectId,
-      Boolean(context.auth.guestClaimToken),
-    );
+    const connectUrl = buildConnectGscUrl(context.baseUrl, args.projectId);
 
     let result: KeywordGapData;
     try {

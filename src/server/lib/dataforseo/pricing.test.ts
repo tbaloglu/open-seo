@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dataforseoPricing } from "@/server/lib/dataforseo/pricing";
 import { creditsForProviderUsd } from "@/shared/billing";
+import { estimateLocalScheduledCheckCost } from "@/shared/local-seo";
 import { estimateRankCheckCredits } from "@/shared/rank-tracking";
 
 const location = { locationCode: 2840, languageCode: "en" };
@@ -29,52 +30,77 @@ describe("dataforseoPricing", () => {
       credits: 39,
     },
     {
-      name: "merged SERP reads at the default depth (page 1)",
-      estimateUsd: dataforseoPricing.serp.readsTaskPost({
+      name: "SERP search at the default depth (page 1), poisoned-page check included",
+      estimateUsd: dataforseoPricing.serp.taskPost({
         keyword: "seo",
         ...location,
       }),
-      rawUsd: 0.0036,
-      credits: 5,
+      rawUsd: 0.0024,
+      credits: 4,
     },
     {
-      name: "merged SERP reads with final URLs (standard queue, half the rate)",
-      estimateUsd: dataforseoPricing.serp.readsTaskPost({
+      name: "SERP search with final URLs (standard queue, half the rate)",
+      estimateUsd: dataforseoPricing.serp.taskPost({
         keyword: "seo",
         ...location,
         finalUrls: true,
       }),
-      rawUsd: 0.0018,
-      credits: 3,
+      rawUsd: 0.0012,
+      credits: 2,
     },
     {
-      name: "merged SERP reads at depth 20",
-      estimateUsd: dataforseoPricing.serp.readsTaskPost({
+      name: "Google Jobs search at depth 20 (high priority, measured)",
+      estimateUsd: dataforseoPricing.serp.googleJobsTaskPost({
+        keyword: "registered nurse",
+        ...location,
+        depth: 20,
+      }),
+      rawUsd: 0.0024,
+      credits: 4,
+    },
+    {
+      name: "SERP search at depth 20",
+      estimateUsd: dataforseoPricing.serp.taskPost({
         keyword: "seo",
         ...location,
         depth: 20,
       }),
-      rawUsd: 0.0063,
-      credits: 9,
+      rawUsd: 0.0033,
+      credits: 5,
     },
     {
-      name: "merged SERP reads at depth 100",
-      estimateUsd: dataforseoPricing.serp.readsTaskPost({
+      name: "SERP search at depth 100",
+      estimateUsd: dataforseoPricing.serp.taskPost({
         keyword: "seo",
         ...location,
         depth: 100,
       }),
-      rawUsd: 0.0279,
-      credits: 36,
+      rawUsd: 0.0105,
+      credits: 14,
     },
     {
-      name: "merged SERP reads for a keyword with a search operator (billed 5x)",
-      estimateUsd: dataforseoPricing.serp.readsTaskPost({
+      name: "SERP search for a keyword with a search operator (billed 5x)",
+      estimateUsd: dataforseoPricing.serp.taskPost({
         keyword: "site:example.com seo",
         ...location,
       }),
-      rawUsd: 0.018,
-      credits: 24,
+      rawUsd: 0.012,
+      credits: 16,
+    },
+    {
+      name: "Google Maps scheduled task_post (45 standard-queue points)",
+      estimateUsd: dataforseoPricing.serp.localRankCheckTaskPost({
+        tasks: Array.from({ length: 45 }, (_, i) => ({
+          tag: String(i),
+          keyword: "plumber",
+          locationCoordinate: "45.52,-122.68,14z",
+        })),
+        languageCode: "en",
+        device: "mobile",
+        depth: 20,
+      }),
+      rawUsd: 0.027,
+      credits: estimateLocalScheduledCheckCost(45).costCredits,
     },
     {
       name: "Lighthouse run",
@@ -232,9 +258,14 @@ describe("dataforseoPricing", () => {
       ...location,
       depth: 20,
     });
-    // The estimate is the worst case: two reads.
-    expect(2 * creditsForProviderUsd(estimateUsd)).toBe(
-      estimateRankCheckCredits(keywords, "desktop", 20).costCredits,
+    // Two reads, one extra credit if retries split, then one URL conversion.
+    const converterUsd = dataforseoPricing.serp.gotoUrls({
+      gotoUrls: ["https://google.com/goto?url=1"],
+    });
+    expect(estimateRankCheckCredits(keywords, "desktop", 20).costCredits).toBe(
+      2 * creditsForProviderUsd(estimateUsd) +
+        1 +
+        creditsForProviderUsd(converterUsd),
     );
   });
 });

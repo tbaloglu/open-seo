@@ -167,6 +167,18 @@ export async function getCompetitors(input: TrackerInput & { runs: number }) {
   };
 }
 
+/** Values with their keywords, those on the most keywords first. */
+function byKeywordCount(map: Map<string, Set<string>>) {
+  return sortBy(
+    [...map].map(([value, keywords]) => ({
+      value,
+      keywords: sortBy([...keywords], (keyword) => keyword),
+    })),
+    [(row) => row.keywords.length, "desc"],
+    (row) => row.value,
+  );
+}
+
 /**
  * People Also Ask questions and AI Overview source domains across the
  * tracker's keywords in its latest completed check, with the keywords each
@@ -203,22 +215,12 @@ export async function getQuestionsAndSources(input: TrackerInput) {
       addTo(sources, row.domain, keyword);
     }
   }
-  const listed = (map: Map<string, Set<string>>) =>
-    sortBy(
-      [...map].map(([value, keywords]) => ({
-        value,
-        keywords: sortBy([...keywords], (keyword) => keyword),
-      })),
-      [(row) => row.keywords.length, "desc"],
-      (row) => row.value,
-    );
-
   return {
     device,
     run: { ...run, saved: savedKeywords.size > 0 },
     keywords: savedKeywords.size,
-    questions: listed(questions),
-    sources: listed(sources).map((row) => ({
+    questions: byKeywordCount(questions),
+    sources: byKeywordCount(sources).map((row) => ({
       ...row,
       own: isOwnSite(row.value, config.domain),
     })),

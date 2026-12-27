@@ -13,7 +13,7 @@ export const Route = createFileRoute("/_marketing/pricing")({
     buildPageSeo({
       title: "OpenSEO Pricing: Plans from $10 a Month",
       description:
-        "Plans from $10/mo, each with usage included every month. Pro and Agency include 20% more usage than you pay for. Estimate what your month would cost.",
+        "Plans from $10/mo, each with usage included every month. Pro and Max include 20% more usage than you pay for. Estimate what your month would cost.",
       path: "/pricing",
     }),
   component: Pricing,
@@ -90,11 +90,11 @@ const CREDITS_PER_UNIT = {
 } as const;
 
 /* ------------------------------------------------------------------ *
- * Plans — the cards at the top of the page. Pro and Agency include 20%
+ * Plans — the cards at the top of the page. Pro and Max include 20%
  * more usage than their price.
  * ------------------------------------------------------------------ */
 /** The plan's ?plan= value on the app's subscribe page. */
-type CheckoutPlan = "base" | "pro" | "agency";
+type CheckoutPlan = "base" | "pro" | "max";
 
 type Plan = {
   name: string;
@@ -115,15 +115,19 @@ const SIGN_UP_URL = "https://app.openseo.so/sign-up";
 
 /**
  * Sign-up that goes straight to this plan on the app's subscribe page. Base
- * monthly is the free trial, so it stays a plain sign-up.
+ * monthly is the free trial: a new account starts free, and only a visitor
+ * who already has an account goes on to its checkout (?plan=base).
  */
 function signUpHref(plan: CheckoutPlan, yearly: boolean) {
-  if (plan === "base" && !yearly) return SIGN_UP_URL;
   const url = new URL(SIGN_UP_URL);
-  url.searchParams.set(
-    "redirect",
-    `/subscribe?upgrade=true&plan=${plan}${yearly ? "&billing=yearly" : ""}`,
-  );
+  if (plan === "base" && !yearly) {
+    url.searchParams.set("plan", "base");
+  } else {
+    url.searchParams.set(
+      "redirect",
+      `/subscribe?upgrade=true&plan=${plan}${yearly ? "&billing=yearly" : ""}`,
+    );
+  }
   return url.href;
 }
 
@@ -163,12 +167,12 @@ const PLANS: Plan[] = [
     ],
   },
   {
-    name: "Agency",
-    id: "agency",
+    name: "Max",
+    id: "max",
     priceUsd: 100,
     annualPriceUsd: 1000,
     includedUsageUsd: 120,
-    audience: "For agencies with many clients.",
+    audience: "For teams running SEO at scale.",
     features: [
       "Everything in Pro",
       "20% more usage than you pay for",

@@ -2,10 +2,13 @@ import {
   Outlet,
   createFileRoute,
   useMatch,
+  useMatches,
   useNavigate,
 } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
+import { PageLoading } from "@/client/components/Spinner";
+import { ReadOnlyContext } from "@/client/features/team/readOnly";
 import {
   clearLastProjectId,
   getLastProjectId,
@@ -17,7 +20,10 @@ import {
   getSignInSearch,
 } from "@/lib/auth-redirect";
 import { switchToProjectOrganization } from "@/serverFunctions/organization";
-import { getProjectAccess } from "@/serverFunctions/projects";
+import {
+  getProjectAccess,
+  rememberLastProject,
+} from "@/serverFunctions/projects";
 
 export const Route = createFileRoute("/_app/p/$projectId")({
   // Everything under this subtree fetches its data client-side with
@@ -59,7 +65,7 @@ function useProjectAccessRedirect(projectId: string) {
     // agent set up before they signed up, or a teammate's): open it there.
     // Otherwise forget it if it's the remembered project, or the landing
     // redirect would bring the user straight back here.
-    switchToProjectOrganization({ data: { projectId } }).then(
+    switchToProjectOrganization({ data: { targetProjectId: projectId } }).then(
       () => window.location.reload(),
       () => {
         if (getLastProjectId() === projectId) clearLastProjectId();
@@ -70,12 +76,42 @@ function useProjectAccessRedirect(projectId: string) {
   return access.isSuccess;
 }
 
+const fullAccessRoutes = new Set([
+  "/_app/p/$projectId/settings",
+  "/_app/p/$projectId/context",
+  "/_app/p/$projectId/keywords",
+  "/_app/p/$projectId/keyword-gap",
+  "/_app/p/$projectId/domain",
+  "/_app/p/$projectId/backlinks",
+  "/_app/p/$projectId/brand-lookup",
+  "/_app/p/$projectId/prompt-explorer",
+  "/_app/p/$projectId/ai-visibility/research",
+  "/_app/p/$projectId/reports/templates",
+  "/_app/p/$projectId/wrapped",
+]);
+
 function ProjectLayout() {
   const { projectId } = Route.useParams();
   const hasAccess = useProjectAccessRedirect(projectId);
+  const readOnly = useContext(ReadOnlyContext);
+  const navigate = useNavigate();
+  const restrict = useMatches({
+    select: (matches) => matches.some((m) => fullAccessRoutes.has(m.routeId)),
+  });
 
-  // Remember this as the last-visited project for the landing redirect, once
-  // the access check confirms it's one of the org's projects.
+  // Let a cross-workspace link switch organizations before applying the role.
+  useEffect(() => {
+    if (hasAccess && restrict && readOnly)
+      void navigate({
+        to: "/p/$projectId",
+        params: { projectId },
+        replace: true,
+      });
+  }, [hasAccess, restrict, readOnly, navigate, projectId]);
+
+  // Remember this as the last-visited project for the landing redirect and
+  // the weekly report email, once the access check confirms it's one of the
+  // org's projects.
   // Settings and its sub-pages are excluded: editing another project's
   // settings is administration, not a context switch, so it shouldn't change
   // which project the app opens next time. (An explicit choice still counts:
@@ -89,7 +125,10 @@ function ProjectLayout() {
   useEffect(() => {
     if (!hasAccess || isSettingsPage) return;
     setLastProjectId(projectId);
+    // Best effort: the weekly report email falls back to another project.
+    rememberLastProject({ data: { projectId } }).catch(() => undefined);
   }, [projectId, hasAccess, isSettingsPage]);
 
+  if (restrict && readOnly !== false) return <PageLoading />;
   return <Outlet />;
 }

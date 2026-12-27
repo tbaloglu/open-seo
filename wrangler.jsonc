@@ -3,7 +3,12 @@
   "name": "open-seo",
   "main": "src/server.ts",
   "compatibility_date": "2025-09-02",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public",
+    // Keep hosted turns alive during pending work after the reader disconnects.
+    "durable_object_io_tasks_prevent_eviction",
+  ],
   "observability": {
     "enabled": true,
     // Spans are billed as observability events (free tier 200k/day); add a
@@ -53,14 +58,28 @@
       "binding": "SEARCH_ARCHIVE_WORKFLOW",
       "class_name": "SearchArchiveWorkflow",
     },
+    {
+      "name": "search-notifications-workflow",
+      "binding": "SEARCH_NOTIFICATIONS_WORKFLOW",
+      "class_name": "SearchNotificationsWorkflow",
+    },
+    {
+      "name": "weekly-report-workflow",
+      "binding": "WEEKLY_REPORT_WORKFLOW",
+      "class_name": "WeeklyReportWorkflow",
+    },
   ],
-  // Durable Object backing the SAM in-app agent (Agents SDK AIChatAgent). One
-  // instance per chat session; messages persist in the DO's SQLite.
+  // Account and project deletion still erase transcripts in the original namespace.
+  // Keep the binding and class name tied to that storage.
   // SQLite-backed classes must be declared in `migrations` below for the
   // wrangler/workerd surfaces (local dev, Docker self-host); Alchemy deploys
   // derive SQLite backing on their own.
   "durable_objects": {
     "bindings": [
+      {
+        "name": "AGENT_TURN",
+        "class_name": "AgentTurn",
+      },
       {
         "name": "SAM_CHAT",
         "class_name": "SamChatAgent",
@@ -107,6 +126,10 @@
     {
       "tag": "v5",
       "deleted_classes": ["OnboardingChatAgent"],
+    },
+    {
+      "tag": "v6",
+      "new_sqlite_classes": ["AgentTurn"],
     },
   ],
   "triggers": {

@@ -1,6 +1,14 @@
 import type { ReactNode } from "react";
-import { Badge } from "@/client/components/ui/badge";
+import { WarningIcon } from "@phosphor-icons/react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import {
+  Btn,
+  DataGrid,
+  Panel,
+  SectionMessage,
+} from "@/client/components/optic";
 import { parseDbTimestamp } from "@/client/lib/db-timestamp";
+import { getStandardErrorMessage } from "@/client/lib/error-messages";
 
 export type SerpTrackerProps = {
   projectId: string;
@@ -21,46 +29,74 @@ export const runDate = (startedAt: string) =>
   });
 
 export function OwnBadge() {
-  return (
-    <Badge variant="secondary" size="sm">
-      You
-    </Badge>
-  );
+  return <span className="rt-serp-badge">You</span>;
 }
 
 /** Marks a change that two checks in a row showed. */
 export function HeldBadge() {
   return (
-    <Badge
-      variant="outline"
-      size="sm"
-      className="cursor-help"
-      title="Seen in the last two checks"
-    >
+    <span className="rt-serp-badge" title="Seen in the last two checks">
       held
-    </Badge>
-  );
-}
-
-/** A short message in place of a tab's content. */
-export function SerpMessage({
-  title,
-  children,
-}: {
-  title: string;
-  children?: ReactNode;
-}) {
-  return (
-    <div className="px-4 py-10 text-center">
-      <p className="text-sm font-medium">{title}</p>
-      {children ? (
-        <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-          {children}
-        </p>
-      ) : null}
-    </div>
+    </span>
   );
 }
 
 export const NOISE_NOTE =
   "Google varies between checks, so a change seen in one check may be noise.";
+
+/** A tab's query: a ghost table, an error with a retry, or the content. */
+export function SerpQuery<TData>({
+  query,
+  errorTitle,
+  columns,
+  children,
+}: {
+  query: UseQueryResult<TData>;
+  errorTitle: string;
+  /** The headings the ghost table shows. */
+  columns: string[];
+  children: (data: TData) => ReactNode;
+}) {
+  if (query.data !== undefined) return children(query.data);
+  if (query.isError) {
+    return (
+      <Panel>
+        <SectionMessage
+          icon={WarningIcon}
+          tone="bad"
+          title={errorTitle}
+          actions={
+            <Btn
+              size="sm"
+              pending={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              Try again
+            </Btn>
+          }
+        >
+          {getStandardErrorMessage(
+            query.error,
+            "Something went wrong. Try again in a moment.",
+          )}
+        </SectionMessage>
+      </Panel>
+    );
+  }
+  return (
+    <Panel>
+      <DataGrid
+        label="Loading"
+        columns={columns.map((header) => ({
+          id: header,
+          header,
+          width: "minmax(0, 1fr)",
+          cell: () => null,
+        }))}
+        rows={[]}
+        getRowId={() => ""}
+        loading={6}
+      />
+    </Panel>
+  );
+}

@@ -1,5 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/server/lib/runtime-env", () => ({
   // AUTH_MODE unset: the deployment holds the DataForSEO key.
@@ -16,6 +15,10 @@ import {
   postLocalSerpTasks,
   postRankCheckTasks,
 } from "@/server/lib/dataforseo/serp";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function parseDataforseoRequestBody(init: RequestInit | undefined): unknown {
   const body = init?.body;
@@ -63,6 +66,23 @@ describe("live SERP", () => {
 });
 
 describe("rank check task queue", () => {
+  it("does not replay a billed rank task submission after a 503", async () => {
+    const request = vi.fn<typeof fetch>(
+      async () => new Response("upstream error", { status: 503 }),
+    );
+    vi.stubGlobal("fetch", request);
+
+    await expect(
+      postRankCheckTasks({
+        tasks: [{ keyword: "alpha", keywordId: "kw-1", device: "desktop" }],
+        locationCode: 2840,
+        languageCode: "en",
+        depth: 20,
+      }),
+    ).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
+    expect(request).toHaveBeenCalledOnce();
+  });
+
   it("posts queued tasks, maps ids by tag, and sums cost over all entries", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
@@ -87,16 +107,20 @@ describe("rank check task queue", () => {
             cost: 0.0006,
             data: { tag: "kw-2:desktop" },
           },
+          { status_code: 40101, data: { tag: "kw-2:mobile" }, cost: 0 },
         ],
       }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
+    const onUpstreamFailure = vi.fn();
     const result = await postRankCheckTasks({
+      onUpstreamFailure,
       tasks: [
         { keyword: "alpha", keywordId: "kw-1", device: "desktop" },
         { keyword: "alpha", keywordId: "kw-1", device: "mobile" },
         { keyword: "beta", keywordId: "kw-2", device: "desktop" },
+        { keyword: "beta", keywordId: "kw-2", device: "mobile" },
       ],
       locationCode: 2840,
       languageCode: "en",
@@ -111,6 +135,9 @@ describe("rank check task queue", () => {
       ),
     ).toEqual(["https://api.dataforseo.com/v3/serp/google/organic/task_post"]);
 
+    expect(onUpstreamFailure.mock.calls).toEqual([
+      [{ keyword: "beta", keywordId: "kw-2", device: "mobile" }],
+    ]);
     // DataForSEO rejects tasks carrying stop_crawl_on_match or its related
     // parameters from November 23, 2026.
     expect(
@@ -142,33 +169,6 @@ describe("rank check task queue", () => {
       "task_post",
     ]);
   });
-
-  it.each([
-    [40, true],
-    [30, false],
-  ])(
-    "asks for asynchronous AI Overviews at depth %i: %s",
-    async (depth, expected) => {
-      const fetchMock = vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(Response.json({ status_code: 20000, tasks: [] }));
-      vi.stubGlobal("fetch", fetchMock);
-
-      await postRankCheckTasks({
-        tasks: [{ keyword: "alpha", keywordId: "kw-1", device: "mobile" }],
-        locationCode: 2792,
-        languageCode: "tr",
-        depth,
-      });
-
-      const [task] = z
-        .array(
-          z.looseObject({ load_async_ai_overview: z.boolean().optional() }),
-        )
-        .parse(parseDataforseoRequestBody(fetchMock.mock.calls[0]?.[1]));
-      expect(task.load_async_ai_overview === true).toBe(expected);
-    },
-  );
 
   it("reports a queued task still in progress as pending", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(

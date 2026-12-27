@@ -9,6 +9,7 @@ import {
 import type { SortDir, SortField } from "@/client/features/keywords/components";
 import { groupSharedVolumeRows } from "@/client/features/keywords/groupSharedVolumeRows";
 import { foldedTermSource } from "@/shared/text-match";
+import { fromUsd, type Money } from "@/client/lib/money";
 
 /**
  * Whether a keyword has a word starting with one of the topics, or null with
@@ -27,6 +28,8 @@ function topicMatcher(value: string) {
 
 export function applyKeywordFiltersAndSort(params: {
   rows: KeywordResearchRow[];
+  /** CPC filter bounds are in this currency. */
+  money: Money;
   filters: KeywordFilterValues;
   sortField: SortField;
   sortDir: SortDir;
@@ -54,7 +57,7 @@ export function applyKeywordFiltersAndSort(params: {
     }
 
     const vol = row.searchVolume ?? 0;
-    const cpc = row.cpc ?? 0;
+    const cpc = fromUsd(row.cpc ?? 0, params.money);
     const kd = row.keywordDifficulty ?? 0;
 
     if (params.filters.minVol && vol < Number(params.filters.minVol))
@@ -91,8 +94,11 @@ export function applyKeywordFiltersAndSort(params: {
 
 export function useKeywordFiltering(params: {
   rows: KeywordResearchRow[];
+  money: Money;
   searchedKeyword: string;
   groupKeywords: boolean;
+  /** The market language, which decides how keywords are lowercased. */
+  languageCode: string;
   filters: KeywordFilterValues;
   sortField: SortField;
   sortDir: SortDir;
@@ -102,6 +108,7 @@ export function useKeywordFiltering(params: {
   const filteredRows = useMemo(() => {
     const rows = applyKeywordFiltersAndSort({
       rows: params.rows,
+      money: params.money,
       filters: params.filters,
       sortField: params.sortField,
       sortDir: params.sortDir,
@@ -110,10 +117,13 @@ export function useKeywordFiltering(params: {
       rows,
       params.searchedKeyword,
       params.groupKeywords,
+      params.languageCode,
     );
   }, [
     params.filters,
     params.groupKeywords,
+    params.languageCode,
+    params.money,
     params.rows,
     params.searchedKeyword,
     params.sortDir,

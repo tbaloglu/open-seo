@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { SerpHistoryService } from "@/server/features/serp-history/services/SerpHistoryService";
-import { requireProjectContext } from "@/serverFunctions/middleware";
+import { requireProjectRead } from "@/serverFunctions/middleware";
 
 const trackerSchema = z.object({
   projectId: z.string().uuid(),
@@ -23,14 +23,14 @@ const trackerInput = (
 });
 
 export const getSerpRuns = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(trackerSchema)
   .handler(({ data, context }) =>
     SerpHistoryService.listRuns(trackerInput(data, context)),
   );
 
 export const getSerpCompetitors = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(
     trackerSchema.extend({ runs: z.number().int().min(2).max(12).default(6) }),
   )
@@ -42,7 +42,7 @@ export const getSerpCompetitors = createServerFn({ method: "POST" })
   );
 
 export const getSerpChanges = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(
     trackerSchema.extend({
       fromRunId: z.string().min(1).optional(),
@@ -62,14 +62,14 @@ export const getSerpChanges = createServerFn({ method: "POST" })
   });
 
 export const getSerpQuestionsAndSources = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(trackerSchema)
   .handler(({ data, context }) =>
     SerpHistoryService.getQuestionsAndSources(trackerInput(data, context)),
   );
 
 export const getSerpKeywordHistory = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(
     trackerSchema.extend({
       trackingKeywordId: z.string().uuid(),

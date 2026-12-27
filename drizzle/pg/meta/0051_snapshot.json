@@ -1,5 +1,5 @@
 {
-  "id": "f64494a2-d7b9-496f-8f6f-91a0267b9092",
+  "id": "c585158c-bca1-4913-8dc6-021b324ee168",
   "prevId": "89a57abe-2be7-4297-ab5d-279af2640b69",
   "version": "7",
   "dialect": "postgresql",
@@ -893,13 +893,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "default_device": {
-          "name": "default_device",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'mobile'"
         }
       },
       "indexes": {
@@ -6758,61 +6751,50 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.serp_snapshot_features": {
-      "name": "serp_snapshot_features",
+    "public.every_app_transfer_users": {
+      "name": "every_app_transfer_users",
       "schema": "",
       "columns": {
-        "run_id": {
-          "name": "run_id",
+        "secret_hash": {
+          "name": "secret_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "tracking_keyword_id": {
-          "name": "tracking_keyword_id",
+        "previous_user_id": {
+          "name": "previous_user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "device": {
-          "name": "device",
+        "user_id": {
+          "name": "user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "feature_type": {
-          "name": "feature_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "serp_snapshot_features_run_id_rank_check_runs_id_fk": {
-          "name": "serp_snapshot_features_run_id_rank_check_runs_id_fk",
-          "tableFrom": "serp_snapshot_features",
-          "tableTo": "rank_check_runs",
+        "every_app_transfer_users_secret_hash_every_app_transfers_secret_hash_fk": {
+          "name": "every_app_transfer_users_secret_hash_every_app_transfers_secret_hash_fk",
+          "tableFrom": "every_app_transfer_users",
+          "tableTo": "every_app_transfers",
           "columnsFrom": [
-            "run_id"
+            "secret_hash"
+          ],
+          "columnsTo": [
+            "secret_hash"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "every_app_transfer_users_user_id_user_id_fk": {
+          "name": "every_app_transfer_users_user_id_user_id_fk",
+          "tableFrom": "every_app_transfer_users",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
           ],
           "columnsTo": [
             "id"
@@ -6822,14 +6804,11 @@
         }
       },
       "compositePrimaryKeys": {
-        "serp_snapshot_features_run_id_tracking_keyword_id_device_feature_type_sort_order_pk": {
-          "name": "serp_snapshot_features_run_id_tracking_keyword_id_device_feature_type_sort_order_pk",
+        "every_app_transfer_users_secret_hash_previous_user_id_pk": {
+          "name": "every_app_transfer_users_secret_hash_previous_user_id_pk",
           "columns": [
-            "run_id",
-            "tracking_keyword_id",
-            "device",
-            "feature_type",
-            "sort_order"
+            "secret_hash",
+            "previous_user_id"
           ]
         }
       },
@@ -6838,48 +6817,30 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.serp_snapshot_results": {
-      "name": "serp_snapshot_results",
+    "public.every_app_transfers": {
+      "name": "every_app_transfers",
       "schema": "",
       "columns": {
-        "run_id": {
-          "name": "run_id",
+        "secret_hash": {
+          "name": "secret_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_by_user_id": {
+          "name": "created_by_user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "tracking_keyword_id": {
-          "name": "tracking_keyword_id",
+        "expires_at": {
+          "name": "expires_at",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "device": {
-          "name": "device",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rank": {
-          "name": "rank",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "title": {
-          "name": "title",
+        "active_at": {
+          "name": "active_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -6887,12 +6848,12 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "serp_snapshot_results_run_id_rank_check_runs_id_fk": {
-          "name": "serp_snapshot_results_run_id_rank_check_runs_id_fk",
-          "tableFrom": "serp_snapshot_results",
-          "tableTo": "rank_check_runs",
+        "every_app_transfers_created_by_user_id_user_id_fk": {
+          "name": "every_app_transfers_created_by_user_id_user_id_fk",
+          "tableFrom": "every_app_transfers",
+          "tableTo": "user",
           "columnsFrom": [
-            "run_id"
+            "created_by_user_id"
           ],
           "columnsTo": [
             "id"
@@ -6901,17 +6862,7 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {
-        "serp_snapshot_results_run_id_tracking_keyword_id_device_rank_pk": {
-          "name": "serp_snapshot_results_run_id_tracking_keyword_id_device_rank_pk",
-          "columns": [
-            "run_id",
-            "tracking_keyword_id",
-            "device",
-            "rank"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

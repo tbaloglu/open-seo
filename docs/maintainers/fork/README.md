@@ -30,7 +30,8 @@ Upstream kendi `0073_<ad>.sql` dosyasını eklediğinde bizimkiyle numara çakı
 
 1. **İki dosya da kendi adıyla kalır.** Bizimkini silip `main` üzerinde yeniden üretmek yasak (yukarıdaki kural). Dosyalar ada göre sıralanıp uygulanır; fork geçişleri yalnızca yeni tablo ve sütun eklediği için upstream'inkinden önce ya da sonra çalışması sorun değildir. Upstream'in geçişi bizim tablolarımıza ya da `projects.default_device` sütununa dokunuyorsa birleştirmeden önce sahibine sorulur.
 2. **`meta/_journal.json` elle birleştirilir:** iki kayıt da kalır, `tag` değerleri dosya adlarıyla aynı kalır, `idx` değerleri sırayla yeniden verilir. Postgres tarafında (`drizzle-kit migrate`) uygulanacak geçiş `when` zaman damgasına göre seçilir: upstream kaydının `when` değeri bizimkinden küçükse, canlıda bizimki uygulanmışken upstream'inki atlanır. Bu durumda upstream kaydının `when` değeri bizimkinden büyük bir değere çekilir.
-3. **`meta/NNNN_snapshot.json`:** aynı numaralı iki anlık görüntü çakışırsa en son anlık görüntünün iki şemayı da içermesi yeterlidir. Kontrol: `pnpm db:generate` yeni bir geçiş üretmemeli ("No schema changes"). Üretirse o dosya silinir ve en son anlık görüntü düzeltilir; geçiş dosyalarına dokunulmaz.
+3. **`meta/NNNN_snapshot.json`:** aynı numaralı iki anlık görüntü çakışırsa en son anlık görüntünün iki şemayı da içermesi yeterlidir. Kontrol: `pnpm db:generate` yeni bir geçiş üretmemeli ("No schema changes"). Üretirse o dosya silinir ve en son anlık görüntü düzeltilir; geçiş dosyalarına dokunulmaz. Upstream'in numaralı anlık görüntüleri olduğu gibi kalır; fork tablolarını içeren görüntü onların ardından, journal'daki son `idx` numarasıyla durur (27.12.2026: `drizzle/sqlite/meta/0099_snapshot.json`, `drizzle/pg/meta/0077_snapshot.json`).
+   `pnpm db:check` (upstream'in denetimi) her geçişin numarasını sırasıyla eşit bekler; `scripts/check-db-schema.ts` bu fork'ta adında `_fork_` geçen dosyaları bu sıradan muaf tutar. Yeni fork geçişinin adında bu yüzden `_fork_` geçmelidir.
 4. Boş bir veritabanında bütün geçişler baştan uygulanarak denenir (`pnpm db:migrate:local`, testlerdeki `src/server/features/ai-visibility/aiVisibilityTestDb.ts`).
 
 ## Upstream eşitleme rutini
@@ -48,7 +49,6 @@ Ayda bir yapılır.
 
 ### Upstream'den ayrılan noktalar
 
-- **Move to Every App kapalı** (`src/shared/fork-flags.ts`, `MOVE_TO_EVERY_APP_ENABLED = false`): ayarlardaki bölüm gösterilmez, taşıma sunucu fonksiyonları `FORBIDDEN` döner. Neden: şemamız upstream'inkinden farklı, taşıma hedefe yarım yazar.
 - **nginx `runtime` adresini sürekli çözer** (`deploy/standalone/nginx.conf`: `resolver 127.0.0.11` ve `server runtime:8080 resolve`): upstream'deki `proxy_pass http://runtime:8080` adresi yalnızca nginx açılırken bir kez çözer. Gece yedeği servisi durdurup açınca `runtime` yeni bir iç adres alıyor, nginx eskisine gitmeyi sürdürüyor ve `web` elle yeniden başlatılana kadar her istek 502 dönüyordu (5 ve 6.12.2026; ikincisi 34 saat sürdü). Düzeltme 7.12.2026'da birleşti ama imaj üretilmediği için canlıya çıkmadı; 13.12.2026'daki haftalık yedekten sonra aynı arıza yaklaşık 56 saat sürdü. Canlıya 15.12.2026'da çıktı ve `runtime`'ın adresi değiştirilerek sınandı. Upstream eşitlemesinde bu dosyada çakışma çıkarsa bu ayar korunur. Upstream'e de önerilebilir.
 
 ## İmaj üretimi ve yayın

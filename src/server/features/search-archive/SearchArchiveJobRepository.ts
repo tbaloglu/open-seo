@@ -1,4 +1,4 @@
-import { and, eq, max, min, ne, or } from "drizzle-orm";
+import { and, eq, inArray, max, min, ne, or } from "drizzle-orm";
 import { omit } from "remeda";
 import { db } from "@/db";
 import { searchArchivePeriods, searchArchiveRuns } from "@/db/schema";
@@ -64,6 +64,20 @@ async function getRun(projectId: string) {
     .where(eq(searchArchiveRuns.projectId, projectId))
     .limit(1);
   return row ?? null;
+}
+
+/** Run ids of the archive workflows running in any of these projects. */
+async function getRunningRunIds(projectIds: string[]) {
+  const rows = await db
+    .select({ runId: searchArchiveRuns.runId })
+    .from(searchArchiveRuns)
+    .where(
+      and(
+        inArray(searchArchiveRuns.projectId, projectIds),
+        eq(searchArchiveRuns.status, "running"),
+      ),
+    );
+  return rows.map((row) => row.runId);
 }
 
 /**
@@ -132,6 +146,7 @@ export const SearchArchiveJobRepository = {
   recordPeriod,
   coverage,
   getRun,
+  getRunningRunIds,
   claimRun,
   updateRun,
 };

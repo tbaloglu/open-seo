@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowStep } from "cloudflare:workers";
+import type { BatchStatement } from "@/db/runBatch";
 import type { RankCheckTaskInput } from "@/server/lib/dataforseo";
-import { runQueuedCheck } from "./rankCheckPaths";
+import { runQueuedCheck, type CheckContext } from "./rankCheckPaths";
 import { retryRankChecks } from "./rankCheckRetries";
 
 const { testDb, fetchRankCheckTaskResult } = await vi.hoisted(async () => {
@@ -20,10 +21,18 @@ vi.mock("@/db/runBatch", () => ({
   runBatch: testDb.runBatch,
   executeInBatches: <T>(
     items: T[],
-    build: (tx: typeof testDb.db, item: T) => Promise<unknown>,
+    build: (tx: typeof testDb.db, item: T) => BatchStatement,
   ) => testDb.runBatch(() => items.map((item) => build(testDb.db, item))),
 }));
-vi.mock("@/server/lib/dataforseo", () => ({
+vi.mock("@/server/lib/dataforseo", async () => ({
+  unwrapGoogleRedirect: (await import("@/server/lib/dataforseo/serp"))
+    .unwrapGoogleRedirect,
+  createDataforseoClient: () => ({
+    serp: {
+      rankCheckTaskPost: async ({ tasks }: { tasks: RankCheckTaskInput[] }) =>
+        tasks.map((task) => ({ ...task, taskId: `task_${task.keywordId}` })),
+    },
+  }),
   fetchRankCheckTaskResult,
   MAX_TASKS_PER_POST: 100,
 }));
@@ -39,22 +48,21 @@ vi.mock("@/server/workflows/pgStep", () => ({
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only sleep is reached; pgStep is mocked
 const step = { sleep: vi.fn() } as unknown as WorkflowStep;
 
-const ctx = {
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the check paths only call this serp method
-  client: {
-    serp: {
-      rankCheckTaskPost: async ({ tasks }: { tasks: RankCheckTaskInput[] }) =>
-        tasks.map((task) => ({ ...task, taskId: `task_${task.keywordId}` })),
-    },
-  } as never,
+const checkContext = (): CheckContext => ({
+  providerFailures: new Map(),
+  billingCustomer: {
+    organizationId: "org",
+    userId: "user",
+    userEmail: "user@example.com",
+  },
   keywords: [{ id: "kw", keyword: "turşu kavanozu" }],
-  devices: "mobile" as const,
+  devices: "mobile",
   serpDepth: 10,
   domain: "openseo.so",
   locationCode: 2792,
   languageCode: "tr",
   runId: "run",
-};
+});
 
 const organic = (rank: number, domain: string) => ({
   type: "organic",
@@ -122,7 +130,7 @@ describe("SERP history of a rank check", () => {
         items: [{ title: "Turşu kavanozu nasıl kapatılır?" }],
       },
     ]);
-    await runQueuedCheck(step, ctx, Infinity);
+    await runQueuedCheck(step, checkContext(), Infinity);
     expect((await savedPage()).top10).toEqual(["poisoned.example"]);
 
     nextRead(2, [
@@ -147,7 +155,7 @@ describe("SERP history of a rank check", () => {
       },
       { type: "local_pack", title: "Kavanozcu", domain: "kavanozcu.com" },
     ]);
-    await retryRankChecks(step, ctx, "config", Infinity);
+    await retryRankChecks(step, checkContext(), "config", Infinity);
 
     expect(await savedPage()).toEqual({
       top10: ["rival.com", "openseo.so"],
@@ -161,11 +169,16 @@ describe("SERP history of a rank check", () => {
   });
 
   it("drops the page of a miss the check discards as unconfirmed", async () => {
+    // The second read fails, so nothing confirms the first one's miss.
     nextRead(null, [organic(1, "poisoned.example")]);
-    nextRead(null, [organic(1, "poisoned.example")]);
+    fetchRankCheckTaskResult.mockResolvedValueOnce({
+      status: "failed",
+      message: "Internal SE Server Error.",
+      upstreamFailure: true,
+    });
 
-    await runQueuedCheck(step, ctx, Infinity);
-    await retryRankChecks(step, ctx, "config", Infinity);
+    await runQueuedCheck(step, checkContext(), Infinity);
+    await retryRankChecks(step, checkContext(), "config", Infinity);
 
     expect(await savedPage()).toEqual({ top10: [], features: [] });
   });
@@ -184,7 +197,7 @@ describe("SERP history of a rank check", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await arrange();
 
-    await runQueuedCheck(step, ctx, Infinity);
+    await runQueuedCheck(step, checkContext(), Infinity);
 
     const ranks = await testDb.client.execute(
       "SELECT position FROM rank_snapshots WHERE run_id = 'run'",

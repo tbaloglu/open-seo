@@ -18,7 +18,7 @@ import type {
   SavedKeywordRow,
   SavedKeywordTagSummary,
 } from "@/types/keywords";
-import { normalizeKeyword } from "./helpers";
+import { normalizeKeyword } from "@/shared/keyword-text";
 import {
   copyResearchMetrics,
   matchStoredKeywords,
@@ -136,27 +136,19 @@ export async function saveKeywords(
       ),
   );
 
-  if (metricByKeyword.size > 0) {
-    await Promise.all(
-      normalizedKeywords.map(async (keyword) => {
-        const metric = metricByKeyword.get(keyword);
-        if (!metric) return;
-
-        await KeywordResearchRepository.upsertKeywordMetric({
-          projectId: input.projectId,
-          keyword,
-          locationCode: input.locationCode,
-          languageCode: input.languageCode,
-          searchVolume: metric.searchVolume ?? null,
-          cpc: metric.cpc ?? null,
-          competition: metric.competition ?? null,
-          keywordDifficulty: metric.keywordDifficulty ?? null,
-          intent: metric.intent ?? null,
-          monthlySearchesJson: JSON.stringify(metric.monthlySearches ?? []),
-        });
-      }),
+  if (metricByKeyword.size)
+    await KeywordResearchRepository.upsertKeywordMetrics(
+      input,
+      Array.from(metricByKeyword, ([keyword, metric]) => ({
+        keyword,
+        searchVolume: metric.searchVolume ?? null,
+        cpc: metric.cpc ?? null,
+        competition: metric.competition ?? null,
+        keywordDifficulty: metric.keywordDifficulty ?? null,
+        intent: metric.intent ?? null,
+        monthlySearches: JSON.stringify(metric.monthlySearches ?? []),
+      })),
     );
-  }
   await copyResearchMetrics(
     input,
     [...storedByKeyword].filter(

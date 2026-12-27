@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  AUTUMN_AGENCY_PLAN_ID,
+  AUTUMN_MAX_PLAN_ID,
   AUTUMN_PAID_PLAN_FEATURE_ID,
   AUTUMN_PAID_PLAN_ID,
   AUTUMN_PRO_PLAN_ID,
@@ -27,7 +27,7 @@ vi.mock("@/server/billing/autumn", async (importOriginal) => ({
 }));
 vi.mock("@/server/lib/posthog", () => ({ captureServerError: captureMock }));
 
-import { AUTUMN_TRACK_RETRY_OPTIONS } from "@/server/billing/autumn";
+import { AUTUMN_CHARGE_OPTIONS } from "@/server/billing/autumn";
 import {
   previewOrganizationPlanUpgrade,
   upgradeOrganizationPlan,
@@ -48,12 +48,12 @@ const customerOn = (planId: string, { pastDue = false } = {}) => ({
 // Autumn's customer right after the upgrade: the new plan's grant, and the
 // old plan's leftover credits ending at the old refill date.
 const upgradedCustomer = {
-  ...customerOn(AUTUMN_AGENCY_PLAN_ID),
+  ...customerOn(AUTUMN_MAX_PLAN_ID),
   balances: {
     [AUTUMN_SEO_DATA_BALANCE_FEATURE_ID]: {
       nextResetAt: newRefill,
       breakdown: [
-        { id: "plan_grant", planId: AUTUMN_AGENCY_PLAN_ID, expiresAt: null },
+        { id: "plan_grant", planId: AUTUMN_MAX_PLAN_ID, expiresAt: null },
         { id: "carried", planId: null, expiresAt: oldRefill },
       ],
     },
@@ -64,7 +64,7 @@ const upgradedCustomer = {
 // full price, no refund for unused days, monthly credits carried over.
 const upgradeTerms = {
   customerId: "org_1",
-  planId: AUTUMN_AGENCY_PLAN_ID,
+  planId: AUTUMN_MAX_PLAN_ID,
   billingCycleAnchor: "now",
   prorationBehavior: "none",
   carryOverBalances: {
@@ -91,7 +91,7 @@ beforeEach(() => {
 describe("plan upgrades", () => {
   it("previews and charges a new cycle at the full price, keeping unused credits until it renews", async () => {
     await expect(
-      previewOrganizationPlanUpgrade(owner, { planId: AUTUMN_AGENCY_PLAN_ID }),
+      previewOrganizationPlanUpgrade(owner, { planId: AUTUMN_MAX_PLAN_ID }),
     ).resolves.toEqual({
       chargeUsd: 100,
       carriedUsd: 7.5,
@@ -102,7 +102,7 @@ describe("plan upgrades", () => {
 
     await expect(
       upgradeOrganizationPlan(owner, {
-        planId: AUTUMN_AGENCY_PLAN_ID,
+        planId: AUTUMN_MAX_PLAN_ID,
         origin,
       }),
     ).resolves.toEqual({ paymentUrl: null });
@@ -114,9 +114,16 @@ describe("plan upgrades", () => {
         redirectMode: "if_required",
         successUrl: `${origin}/billing`,
       },
-      // A replayed charge would charge the card twice.
-      AUTUMN_TRACK_RETRY_OPTIONS,
+      AUTUMN_CHARGE_OPTIONS,
     );
+    // No replay of a 5xx or a dropped connection, which would charge the
+    // card twice, and longer than the 10s other calls get: Autumn answers
+    // only once Stripe has taken the payment.
+    expect(AUTUMN_CHARGE_OPTIONS).toMatchObject({
+      retryCodes: ["429"],
+      retries: { retryConnectionErrors: false },
+      timeoutMs: 30_000,
+    });
     expect(updateBalanceMock).toHaveBeenCalledExactlyOnceWith({
       customerId: "org_1",
       featureId: AUTUMN_SEO_DATA_BALANCE_FEATURE_ID,
@@ -136,7 +143,7 @@ describe("plan upgrades", () => {
       ),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-    getMock.mockResolvedValue(customerOn(AUTUMN_AGENCY_PLAN_ID));
+    getMock.mockResolvedValue(customerOn(AUTUMN_MAX_PLAN_ID));
     await expect(upgrade()).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
     });
@@ -151,13 +158,25 @@ describe("plan upgrades", () => {
     expect(attachMock).not.toHaveBeenCalled();
   });
 
+  it("sends a charge that got no answer to the Billing page, not to a retry", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // What the SDK throws when its request times out.
+    attachMock.mockRejectedValueOnce(
+      Object.assign(new Error("Status 555"), { statusCode: 555 }),
+    );
+
+    await expect(
+      upgradeOrganizationPlan(owner, { planId: AUTUMN_MAX_PLAN_ID, origin }),
+    ).rejects.toMatchObject({ code: "PAYMENT_ACTION_REQUIRED" });
+  });
+
   it("reports the upgrade as done when moving the credits' expiry fails after the charge", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     updateBalanceMock.mockRejectedValue(new Error("Autumn 500"));
 
     await expect(
       upgradeOrganizationPlan(owner, {
-        planId: AUTUMN_AGENCY_PLAN_ID,
+        planId: AUTUMN_MAX_PLAN_ID,
         origin,
       }),
     ).resolves.toEqual({ paymentUrl: null });

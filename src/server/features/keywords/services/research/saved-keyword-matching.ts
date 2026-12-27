@@ -6,10 +6,7 @@ import {
   writtenBeforeLegacyCutoff,
 } from "@/server/lib/legacy-keyword-text";
 import type { ResolvedSaveKeywordsInput } from "@/types/schemas/keywords";
-import { normalizeKeyword } from "./helpers";
-
-// Bound concurrent metric writes, as the metrics refresh does.
-const METRIC_COPY_BATCH_SIZE = 100;
+import { normalizeKeyword } from "@/shared/keyword-text";
 
 /**
  * Maps each requested keyword (lower-cased the current way) to the text of
@@ -104,25 +101,18 @@ export async function copyResearchMetrics(
       )
     )
       return [];
-    return [{ source, stored }];
+    return [
+      {
+        keyword: stored,
+        searchVolume: source.searchVolume,
+        cpc: source.cpc,
+        competition: source.competition,
+        keywordDifficulty: source.keywordDifficulty,
+        intent: source.intent,
+        monthlySearches: source.monthlySearches,
+        fetchedAt: source.fetchedAt,
+      },
+    ];
   });
-  for (let i = 0; i < copies.length; i += METRIC_COPY_BATCH_SIZE) {
-    await Promise.all(
-      copies.slice(i, i + METRIC_COPY_BATCH_SIZE).map(({ source, stored }) =>
-        KeywordResearchRepository.upsertKeywordMetric({
-          projectId: input.projectId,
-          keyword: stored,
-          locationCode: input.locationCode,
-          languageCode: input.languageCode,
-          searchVolume: source.searchVolume,
-          cpc: source.cpc,
-          competition: source.competition,
-          keywordDifficulty: source.keywordDifficulty,
-          intent: source.intent,
-          monthlySearchesJson: source.monthlySearches ?? "[]",
-          fetchedAt: source.fetchedAt,
-        }),
-      ),
-    );
-  }
+  await KeywordResearchRepository.upsertKeywordMetrics(input, copies);
 }

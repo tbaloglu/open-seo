@@ -1,3 +1,5 @@
+import { SearchArchiveJobRepository } from "@/server/features/search-archive/SearchArchiveJobRepository";
+import { AuditStatus } from "@/shared/audit-status";
 import {
   aliasedTable,
   and,
@@ -13,6 +15,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { sortBy } from "remeda";
 import { db } from "@/db";
 import { runBatch } from "@/db/runBatch";
 import {
@@ -22,6 +25,7 @@ import {
   auditLighthouseResults,
   audits,
   ga4Connections,
+  analyticsKeyConnections,
   gscConnections,
   invitation,
   localRankChecks,
@@ -30,9 +34,8 @@ import {
   projects,
   rankCheckRuns,
   reportTemplates,
-  searchArchiveRuns,
   reports,
-  samSessions,
+  retiredChats,
   session,
   user,
   verification,
@@ -80,6 +83,27 @@ async function listOrganizations(userId: string) {
     .where(eq(member.userId, userId))
     .groupBy(organization.id, organization.name, member.role)
     .orderBy(asc(organization.id));
+}
+
+/** Every project in these workspaces, archived ones last. */
+async function listProjects(organizationIds: string[]) {
+  const rows = await db
+    .select({
+      id: projects.id,
+      name: projects.name,
+      domain: projects.domain,
+      archivedAt: projects.archivedAt,
+    })
+    .from(projects)
+    .where(inArray(projects.organizationId, organizationIds))
+    .orderBy(asc(projects.createdAt));
+  return sortBy(
+    rows.map(({ archivedAt, ...project }) => ({
+      ...project,
+      archived: archivedAt !== null,
+    })),
+    (project) => project.archived,
+  );
 }
 
 /**
@@ -139,31 +163,58 @@ async function countRequestedBefore(cutoff: string) {
   return row?.value ?? 0;
 }
 
+// Check the same boundary before deleting files and again in the database
+// batch. A workspace someone joined after the initial list must survive.
+function soloWorkspaces(
+  tx: typeof db,
+  userId: string,
+  organizationIds: string[],
+) {
+  return and(
+    inArray(organization.id, organizationIds),
+    notExists(
+      tx
+        .select({ id: member.id })
+        .from(member)
+        .where(
+          and(
+            eq(member.organizationId, organization.id),
+            ne(member.userId, userId),
+          ),
+        ),
+    ),
+  );
+}
+
 /**
  * Everything outside the database that has to be erased before the rows that
  * point to it are gone: Workflow instances, Durable Objects, R2 and KV keys,
  * and Google grants.
  */
 async function buildInventory(userId: string, organizationIds: string[]) {
-  // inArray with an empty list is invalid SQL, so project-scoped queries are
-  // skipped when there is nothing to scope them to.
-  const projectIds =
-    organizationIds.length === 0
-      ? []
-      : (
-          await db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(inArray(projects.organizationId, organizationIds))
-        ).map((row) => row.id);
+  const deletedProjects = db
+    .select({ id: projects.id })
+    .from(projects)
+    .innerJoin(organization, eq(organization.id, projects.organizationId))
+    .where(soloWorkspaces(db, userId, organizationIds));
+  const projectIds = organizationIds.length
+    ? (await deletedProjects).map((row) => row.id)
+    : [];
   const inProjects = <T>(query: () => Promise<T[]>) =>
     projectIds.length === 0 ? Promise.resolve([] as T[]) : query();
 
-  const samSessionIds = (
+  // Either foreign key can remove the last pointer to a transcript. A
+  // deleted project can still hold chats written by former members.
+  const retiredChatIds = (
     await db
-      .select({ id: samSessions.id })
-      .from(samSessions)
-      .where(eq(samSessions.userId, userId))
+      .select({ id: retiredChats.id })
+      .from(retiredChats)
+      .where(
+        or(
+          eq(retiredChats.userId, userId),
+          inArray(retiredChats.projectId, deletedProjects),
+        ),
+      )
   ).map((row) => row.id);
 
   // Scratchpad DOs self-destroy at finalize and via a 7-day alarm, and the
@@ -181,7 +232,10 @@ async function buildInventory(userId: string, organizationIds: string[]) {
         .where(
           and(
             inArray(audits.projectId, projectIds),
-            or(gt(audits.startedAt, auditCutoff), eq(audits.status, "running")),
+            or(
+              gt(audits.startedAt, auditCutoff),
+              eq(audits.status, AuditStatus.Running),
+            ),
           ),
         ),
     )
@@ -253,7 +307,7 @@ async function buildInventory(userId: string, organizationIds: string[]) {
         .where(
           and(
             inArray(audits.projectId, projectIds),
-            eq(audits.status, "running"),
+            eq(audits.status, AuditStatus.Running),
           ),
         ),
     )
@@ -301,24 +355,9 @@ async function buildInventory(userId: string, organizationIds: string[]) {
     )
   ).map((row) => row.id);
 
-  // Fork: the search archive's running workflows.
-  const activeSearchArchiveWorkflowIds = (
-    await inProjects(() =>
-      db
-        .select({ id: searchArchiveRuns.runId })
-        .from(searchArchiveRuns)
-        .where(
-          and(
-            inArray(searchArchiveRuns.projectId, projectIds),
-            eq(searchArchiveRuns.status, "running"),
-          ),
-        ),
-    )
-  ).map((row) => row.id);
-
   return {
     projectIds,
-    samSessionIds,
+    retiredChatIds,
     auditIds,
     r2Keys,
     googleAccounts,
@@ -326,7 +365,9 @@ async function buildInventory(userId: string, organizationIds: string[]) {
     activeRankWorkflowIds,
     activeAiVisibilityWorkflowIds,
     activeLocalRankWorkflowIds,
-    activeSearchArchiveWorkflowIds,
+    activeSearchArchiveWorkflowIds: await inProjects(() =>
+      SearchArchiveJobRepository.getRunningRunIds(projectIds),
+    ),
   };
 }
 
@@ -361,6 +402,9 @@ async function eraseUser(input: {
     tx
       .delete(ga4Connections)
       .where(eq(ga4Connections.connectedByUserId, userId)),
+    tx
+      .delete(analyticsKeyConnections)
+      .where(eq(analyticsKeyConnections.connectedByUserId, userId)),
     tx.delete(apikey).where(eq(apikey.referenceId, userId)),
     tx
       .update(audits)
@@ -383,24 +427,9 @@ async function eraseUser(input: {
       .where(eq(reportTemplates.createdByUserId, userId)),
     ...(organizationIds.length > 0
       ? [
-          // Re-checked inside the batch: a workspace someone joined since the
-          // caller listed it stays, with that member in it.
-          tx.delete(organization).where(
-            and(
-              inArray(organization.id, organizationIds),
-              notExists(
-                tx
-                  .select({ id: member.id })
-                  .from(member)
-                  .where(
-                    and(
-                      eq(member.organizationId, organization.id),
-                      ne(member.userId, userId),
-                    ),
-                  ),
-              ),
-            ),
-          ),
+          tx
+            .delete(organization)
+            .where(soloWorkspaces(tx, userId, organizationIds)),
         ]
       : []),
     // Cascades to sessions, accounts, memberships, onboarding answers,
@@ -422,6 +451,7 @@ export const AccountDeletionRepository = {
   getRequest,
   getUser,
   listOrganizations,
+  listProjects,
   createRequest,
   listDueUserIds,
   postponeRequest,

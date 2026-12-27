@@ -1,14 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
+import { MAX_ORGANIC_DEPTH } from "@/shared/rank-tracking";
+import { paidSearchOptions } from "@/client/lib/paidSearchOptions";
+import { captureClientEvent } from "@/client/lib/posthog";
+import { openRankingCache } from "../keywordResultCache";
+import { normalizeKeyword } from "@/shared/keyword-text";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { RankingMarket } from "./useKeywordResearchData";
 import { useCallback, useState } from "react";
 import {
   getErrorCode,
   getStandardErrorMessage,
 } from "@/client/lib/error-messages";
 import { getSerpAnalysis } from "@/serverFunctions/keywords";
-import { DEFAULT_SERP_DEVICE } from "@/types/schemas/keywords";
-import { projectsQueryOptions } from "@/client/features/projects/projectQueries";
-
-export type SerpDevice = "desktop" | "mobile";
+import { useSerpDevice, type SerpDevice } from "./useSerpDevice";
 
 const SERP_PAGE_SIZE = 10;
 /** Depth every SERP panel opens at — page 1, read and merged, ~5 credits. */
@@ -16,60 +19,115 @@ const SERP_INITIAL_DEPTH = 10;
 /**
  * Depth we buy when a user pages past what's loaded. Google has no offset, so
  * this re-crawls the top of the SERP: the deeper snapshot replaces the shallow
- * one instead of extending it, and costs ~36 credits.
+ * one instead of extending it.
  */
-const SERP_DEEP_DEPTH = 100;
+const SERP_DEEP_DEPTH = MAX_ORGANIC_DEPTH;
 
-export function useKeywordSerpAnalysis(
-  projectId: string,
-  locationCode: number | undefined,
-  locationName: string | undefined,
-) {
-  const [serpKeyword, setSerpKeywordState] = useState<string | null>(null);
-  const [serpPage, setSerpPageState] = useState(0);
-  const [requestedDepth, setRequestedDepth] = useState<10 | 100>(
-    SERP_INITIAL_DEPTH,
-  );
-  // Until the user switches, the panel reads the project's default device.
-  // The choice belongs to the project it was made in, so switching projects
-  // goes back to that project's default.
-  const [chosen, setChosen] = useState<{
-    projectId: string;
-    device: SerpDevice;
+export function useKeywordSerpAnalysis({
+  projectId,
+  locationCode,
+  locationName,
+  searchKey,
+  rankingMarket,
+  initialKeyword,
+}: {
+  projectId: string;
+  locationCode: number | undefined;
+  locationName: string | undefined;
+  searchKey: string;
+  rankingMarket: RankingMarket | undefined;
+  initialKeyword: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const browserScope = rankingMarket?.scope;
+  // Reset before observing the query. Retrying research clears the preview
+  // even for the same search. Never carry a paid depth across that gap or
+  // into another market.
+  const [selection, setSelection] = useState<{
+    searchKey: string;
+    scope: string | undefined;
+    keyword: string;
+    page: number;
+    depth: 10 | typeof SERP_DEEP_DEPTH;
   } | null>(null);
-  const chosenDevice = chosen?.projectId === projectId ? chosen.device : null;
-  const projectsQuery = useQuery(projectsQueryOptions());
-  const project = projectsQuery.data?.find((entry) => entry.id === projectId);
-  const serpDevice =
-    chosenDevice ?? project?.defaultDevice ?? DEFAULT_SERP_DEVICE;
-  // Every read is billed, so none starts on a guessed device: wait for the
-  // project's default unless the user picked one.
-  const deviceKnown = chosenDevice !== null || !projectsQuery.isPending;
+  const current =
+    initialKeyword &&
+    selection?.searchKey === searchKey &&
+    selection.scope === browserScope
+      ? selection
+      : null;
+  if (selection && !current) setSelection(null);
+  const serpKeyword = current?.keyword ?? initialKeyword;
+  const serpPage = current?.page ?? 0;
+  const requestedDepth = current?.depth ?? SERP_INITIAL_DEPTH;
+  const { serpDevice, deviceKnown, chooseDevice, projectLanguage } =
+    useSerpDevice(projectId);
+
+  const keywordLanguage = rankingMarket?.languageCode ?? projectLanguage;
 
   // Everything but the depth identifies the snapshot; the depth decides how
   // deep it goes.
   const snapshotKey = [
     "serpAnalysis",
     projectId,
-    serpKeyword,
-    locationCode,
+    serpKeyword && normalizeKeyword(serpKeyword, keywordLanguage),
+    rankingMarket?.locationCode ?? locationCode,
     locationName,
     serpDevice,
+    browserScope,
   ];
 
   const serpQuery = useQuery({
     queryKey: [...snapshotKey, requestedDepth],
-    queryFn: () =>
-      getSerpAnalysis({
+    queryFn: async () => {
+      if (!serpKeyword) throw new Error("Missing ranking keyword");
+      const startedAt = performance.now();
+      const keyword = normalizeKeyword(serpKeyword, keywordLanguage);
+      // Reuse only the first page for this authorized project and market.
+      // Clicking another row or requesting a deeper search always goes to the server.
+      const cache =
+        browserScope &&
+        serpKeyword === initialKeyword &&
+        requestedDepth === SERP_INITIAL_DEPTH
+          ? await openRankingCache(browserScope, keyword, serpDevice)
+          : null;
+      const cached = cache?.candidate;
+      if (
+        cached &&
+        cached.scope === browserScope &&
+        cached.result.items.length > 0 &&
+        cached.result.depth >= requestedDepth &&
+        normalizeKeyword(cached.result.requestedKeyword, keywordLanguage) ===
+          keyword
+      ) {
+        captureClientEvent("keyword_research:rankings_loaded", {
+          depth: requestedDepth,
+          restored: true,
+          request_ms: Math.round(performance.now() - startedAt),
+        });
+        return cached.result;
+      }
+      const { timings, ...result } = await getSerpAnalysis({
         data: {
           projectId,
-          keyword: serpKeyword!,
-          locationCode,
+          keyword: serpKeyword,
+          locationCode: rankingMarket?.locationCode ?? locationCode,
+          languageCode: rankingMarket?.languageCode,
           locationName,
           depth: requestedDepth,
           device: serpDevice,
         },
-      }),
+      });
+      captureClientEvent("keyword_research:rankings_loaded", {
+        ...timings,
+        restored: false,
+        depth: requestedDepth,
+        request_ms: Math.round(performance.now() - startedAt),
+      });
+      if (browserScope && result.items.length)
+        void cache?.save(browserScope, result);
+      return result;
+    },
     // Keep the shallow snapshot on screen while the deeper refetch runs — but
     // only when nothing except the depth changed, so a new keyword or market
     // shows the loading state instead of the previous SERP.
@@ -80,14 +138,8 @@ export function useKeywordSerpAnalysis(
       );
       return sameSnapshot ? previous : undefined;
     },
-    // Every fetch here is billed, and a deep crawl can outrun DataForSEO's
-    // request deadline — a timed-out call may already be billed upstream while
-    // metering nothing. Never replay or re-issue one without the user asking;
-    // the card offers an explicit retry.
-    retry: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-    enabled: !!serpKeyword && deviceKnown,
+    staleTime: 60 * 60_000,
+    ...paidSearchOptions(!!serpKeyword && deviceKnown),
   });
 
   const { refetch: refetchSerp } = serpQuery;
@@ -114,29 +166,39 @@ export function useKeywordSerpAnalysis(
 
   // Retrying a failed deep crawl re-buys the expensive call that just timed
   // out. Drop back to the shallow snapshot instead: it's still cached, so the
-  // user gets their results back for free and can ask for 100 again.
+  // user gets their results back for free and can retry the deeper search.
   const retrySerp = useCallback(() => {
     if (requestedDepth === SERP_DEEP_DEPTH) {
-      setRequestedDepth(SERP_INITIAL_DEPTH);
+      setSelection(
+        (value) => value && { ...value, depth: SERP_INITIAL_DEPTH, page: 0 },
+      );
       return;
     }
     void refetchSerp();
   }, [refetchSerp, requestedDepth]);
 
-  const setSerpKeyword = useCallback((keyword: string | null) => {
-    setSerpKeywordState(keyword);
-    setRequestedDepth(SERP_INITIAL_DEPTH);
-    setSerpPageState(0);
-  }, []);
+  const setSerpKeyword = useCallback(
+    (keyword: string) => {
+      setSelection({
+        searchKey,
+        scope: browserScope,
+        keyword,
+        depth: SERP_INITIAL_DEPTH,
+        page: 0,
+      });
+    },
+    [searchKey, browserScope],
+  );
 
   // The other device is another SERP: it opens at page 1, top results only.
   const setSerpDevice = useCallback(
     (device: SerpDevice) => {
-      setChosen({ projectId, device });
-      setRequestedDepth(SERP_INITIAL_DEPTH);
-      setSerpPageState(0);
+      chooseDevice(device);
+      setSelection(
+        (value) => value && { ...value, depth: SERP_INITIAL_DEPTH, page: 0 },
+      );
     },
-    [projectId],
+    [chooseDevice],
   );
 
   const loadedPages = Math.max(
@@ -149,21 +211,27 @@ export function useKeywordSerpAnalysis(
     ? serpPage
     : Math.min(serpPage, loadedPages - 1);
 
-  const setSerpPage = useCallback(
-    (nextPage: number) => {
-      // Paging forward past the loaded results buys the full 100-deep snapshot;
-      // the user lands on the requested page once it arrives.
-      if (
-        nextPage > visiblePage &&
-        nextPage >= loadedPages &&
-        canLoadMoreSerp
-      ) {
-        setRequestedDepth(SERP_DEEP_DEPTH);
-      }
-      setSerpPageState(nextPage);
-    },
-    [canLoadMoreSerp, loadedPages, visiblePage],
-  );
+  function setSerpPage(nextPage: number) {
+    if (!serpKeyword) return;
+    const deeper =
+      nextPage > visiblePage && nextPage >= loadedPages && canLoadMoreSerp;
+    if (deeper) {
+      // Only an explicit request for more results can retry a failed deep crawl.
+      // Keep successful snapshots and the shallow fallback intact.
+      queryClient.removeQueries({
+        queryKey: [...snapshotKey, SERP_DEEP_DEPTH],
+        exact: true,
+        predicate: (query) => query.state.status === "error",
+      });
+    }
+    setSelection({
+      searchKey,
+      scope: browserScope,
+      keyword: serpKeyword,
+      page: nextPage,
+      depth: deeper ? SERP_DEEP_DEPTH : requestedDepth,
+    });
+  }
 
   return {
     serpKeyword,
@@ -176,6 +244,7 @@ export function useKeywordSerpAnalysis(
     serpFeatures,
     serpDevice,
     setSerpDevice,
+    keywordLanguage,
     activeSerpKeyword,
     serpLoading,
     serpLoadingMore,

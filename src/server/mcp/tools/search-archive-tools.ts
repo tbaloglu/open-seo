@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ga4DateInTimeZone } from "@/server/features/ga4/services/Ga4Dates";
+import { dateInTimeZone } from "@/server/features/analytics/analyticsDates";
 import {
   archiveFloor,
   GSC_TIME_ZONE,
@@ -241,7 +241,7 @@ export const getArchivedSearchPerformanceTool = {
     const rows = fetched.slice(0, limit).map(roundRow);
     const nextOffset = hasMore ? offset + rows.length : null;
     const googleKeepsFrom = archiveFloor(
-      ga4DateInTimeZone(new Date(), GSC_TIME_ZONE),
+      dateInTimeZone(new Date(), GSC_TIME_ZONE),
     );
     // Only Search Console drops data at 16 months.
     const olderNote =

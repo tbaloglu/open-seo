@@ -1,6 +1,8 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, isNull } from "drizzle-orm";
+import { chunk, pick } from "remeda";
 import { db } from "@/db";
-import { runBatch } from "@/db/runBatch";
+import { excludedValues, rowsPerInsert } from "@/db/bulkInsert";
+import { runBatch, type BatchExecutor as Tx } from "@/db/runBatch";
 import { normalizeAiSuggestion } from "@/shared/ai-prompt-suggestions";
 import { aiTrackers, aiPrompts, projects } from "@/db/schema";
 import type { aiRuns, aiObservations } from "@/db/schema";
@@ -9,7 +11,6 @@ export type TrackerRow = typeof aiTrackers.$inferSelect;
 export type PromptRow = typeof aiPrompts.$inferSelect;
 export type RunRow = typeof aiRuns.$inferSelect;
 export type ObservationRow = typeof aiObservations.$inferSelect;
-type Tx = Parameters<Parameters<typeof runBatch>[0]>[0];
 export interface ConfigurationRows {
   tracker: TrackerRow;
   prompts: PromptRow[];
@@ -64,17 +65,20 @@ export function writeConfiguration(tx: Tx, rows: ConfigurationRows) {
           languageCode: tracker.languageCode,
         },
       }),
-    ...rows.prompts.map((prompt) =>
+    ...chunk(rows.prompts, rowsPerInsert(aiPrompts)).map((prompts) =>
       tx
         .insert(aiPrompts)
-        .values(prompt)
+        .values(prompts)
         .onConflictDoUpdate({
           target: aiPrompts.id,
-          set: {
-            topic: prompt.topic,
-            paused: prompt.paused,
-            archived: prompt.archived,
-          },
+          set: excludedValues(
+            pick(getTableColumns(aiPrompts), [
+              "topic",
+              "paused",
+              "archived",
+              "excludeFromMetrics",
+            ]),
+          ),
         }),
     ),
   ];

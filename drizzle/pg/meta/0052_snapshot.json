@@ -1,6 +1,6 @@
 {
-  "id": "3cbd6366-b17a-46b3-8a65-df95dda2424c",
-  "prevId": "f64494a2-d7b9-496f-8f6f-91a0267b9092",
+  "id": "6188e76e-a374-4545-a361-9ce8c1db8ac2",
+  "prevId": "c585158c-bca1-4913-8dc6-021b324ee168",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -893,13 +893,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "default_device": {
-          "name": "default_device",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'mobile'"
         }
       },
       "indexes": {
@@ -4420,6 +4413,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "distance_unit": {
+          "name": "distance_unit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -6758,531 +6757,24 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.ga4_daily_page": {
-      "name": "ga4_daily_page",
+    "public.every_app_transfer_users": {
+      "name": "every_app_transfer_users",
       "schema": "",
       "columns": {
-        "project_id": {
-          "name": "project_id",
+        "secret_hash": {
+          "name": "secret_hash",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "date": {
-          "name": "date",
+        "previous_user_id": {
+          "name": "previous_user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "page_path": {
-          "name": "page_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "organic_sessions": {
-          "name": "organic_sessions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "ga4_daily_page_page_idx": {
-          "name": "ga4_daily_page_page_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "page_path",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "ga4_daily_page_project_id_projects_id_fk": {
-          "name": "ga4_daily_page_project_id_projects_id_fk",
-          "tableFrom": "ga4_daily_page",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "ga4_daily_page_project_id_date_page_path_pk": {
-          "name": "ga4_daily_page_project_id_date_page_path_pk",
-          "columns": [
-            "project_id",
-            "date",
-            "page_path"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.ga4_daily_site": {
-      "name": "ga4_daily_site",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sessions": {
-          "name": "sessions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "organic_sessions": {
-          "name": "organic_sessions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "key_events": {
-          "name": "key_events",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "organic_key_events": {
-          "name": "organic_key_events",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "ga4_daily_site_project_id_projects_id_fk": {
-          "name": "ga4_daily_site_project_id_projects_id_fk",
-          "tableFrom": "ga4_daily_site",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "ga4_daily_site_project_id_date_pk": {
-          "name": "ga4_daily_site_project_id_date_pk",
-          "columns": [
-            "project_id",
-            "date"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.gsc_daily_page": {
-      "name": "gsc_daily_page",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "page": {
-          "name": "page",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clicks": {
-          "name": "clicks",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "impressions": {
-          "name": "impressions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ctr": {
-          "name": "ctr",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "gsc_daily_page_page_idx": {
-          "name": "gsc_daily_page_page_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "page",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "date",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "gsc_daily_page_project_id_projects_id_fk": {
-          "name": "gsc_daily_page_project_id_projects_id_fk",
-          "tableFrom": "gsc_daily_page",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "gsc_daily_page_project_id_date_page_pk": {
-          "name": "gsc_daily_page_project_id_date_page_pk",
-          "columns": [
-            "project_id",
-            "date",
-            "page"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.gsc_daily_site": {
-      "name": "gsc_daily_site",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "date": {
-          "name": "date",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device": {
-          "name": "device",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clicks": {
-          "name": "clicks",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "impressions": {
-          "name": "impressions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ctr": {
-          "name": "ctr",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "gsc_daily_site_project_id_projects_id_fk": {
-          "name": "gsc_daily_site_project_id_projects_id_fk",
-          "tableFrom": "gsc_daily_site",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "gsc_daily_site_project_id_date_device_pk": {
-          "name": "gsc_daily_site_project_id_date_device_pk",
-          "columns": [
-            "project_id",
-            "date",
-            "device"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.gsc_monthly_query_page": {
-      "name": "gsc_monthly_query_page",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "month": {
-          "name": "month",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "query": {
-          "name": "query",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "page": {
-          "name": "page",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "clicks": {
-          "name": "clicks",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "impressions": {
-          "name": "impressions",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ctr": {
-          "name": "ctr",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "position": {
-          "name": "position",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "gsc_monthly_query_page_page_idx": {
-          "name": "gsc_monthly_query_page_page_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "page",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "month",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "gsc_monthly_query_page_query_idx": {
-          "name": "gsc_monthly_query_page_query_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "query",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "month",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "gsc_monthly_query_page_project_id_projects_id_fk": {
-          "name": "gsc_monthly_query_page_project_id_projects_id_fk",
-          "tableFrom": "gsc_monthly_query_page",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "gsc_monthly_query_page_project_id_month_query_page_pk": {
-          "name": "gsc_monthly_query_page_project_id_month_query_page_pk",
-          "columns": [
-            "project_id",
-            "month",
-            "query",
-            "page"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.search_archive_periods": {
-      "name": "search_archive_periods",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source": {
-          "name": "source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "month": {
-          "name": "month",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fetched_through": {
-          "name": "fetched_through",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "complete": {
-          "name": "complete",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "row_count": {
-          "name": "row_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "fetched_at": {
-          "name": "fetched_at",
+        "user_id": {
+          "name": "user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -7290,12 +6782,25 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "search_archive_periods_project_id_projects_id_fk": {
-          "name": "search_archive_periods_project_id_projects_id_fk",
-          "tableFrom": "search_archive_periods",
-          "tableTo": "projects",
+        "every_app_transfer_users_secret_hash_every_app_transfers_secret_hash_fk": {
+          "name": "every_app_transfer_users_secret_hash_every_app_transfers_secret_hash_fk",
+          "tableFrom": "every_app_transfer_users",
+          "tableTo": "every_app_transfers",
           "columnsFrom": [
-            "project_id"
+            "secret_hash"
+          ],
+          "columnsTo": [
+            "secret_hash"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "every_app_transfer_users_user_id_user_id_fk": {
+          "name": "every_app_transfer_users_user_id_user_id_fk",
+          "tableFrom": "every_app_transfer_users",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
           ],
           "columnsTo": [
             "id"
@@ -7305,12 +6810,11 @@
         }
       },
       "compositePrimaryKeys": {
-        "search_archive_periods_project_id_source_month_pk": {
-          "name": "search_archive_periods_project_id_source_month_pk",
+        "every_app_transfer_users_secret_hash_previous_user_id_pk": {
+          "name": "every_app_transfer_users_secret_hash_previous_user_id_pk",
           "columns": [
-            "project_id",
-            "source",
-            "month"
+            "secret_hash",
+            "previous_user_id"
           ]
         }
       },
@@ -7319,55 +6823,30 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.search_archive_runs": {
-      "name": "search_archive_runs",
+    "public.every_app_transfers": {
+      "name": "every_app_transfers",
       "schema": "",
       "columns": {
-        "project_id": {
-          "name": "project_id",
+        "secret_hash": {
+          "name": "secret_hash",
           "type": "text",
           "primaryKey": true,
           "notNull": true
         },
-        "run_id": {
-          "name": "run_id",
+        "created_by_user_id": {
+          "name": "created_by_user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "mode": {
-          "name": "mode",
+        "expires_at": {
+          "name": "expires_at",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rows_written": {
-          "name": "rows_written",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "note": {
-          "name": "note",
+        "active_at": {
+          "name": "active_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -7375,12 +6854,12 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "search_archive_runs_project_id_projects_id_fk": {
-          "name": "search_archive_runs_project_id_projects_id_fk",
-          "tableFrom": "search_archive_runs",
-          "tableTo": "projects",
+        "every_app_transfers_created_by_user_id_user_id_fk": {
+          "name": "every_app_transfers_created_by_user_id_user_id_fk",
+          "tableFrom": "every_app_transfers",
+          "tableTo": "user",
           "columnsFrom": [
-            "project_id"
+            "created_by_user_id"
           ],
           "columnsTo": [
             "id"
@@ -7390,395 +6869,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.seo_task_urls": {
-      "name": "seo_task_urls",
-      "schema": "",
-      "columns": {
-        "task_id": {
-          "name": "task_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "seo_task_urls_task_id_seo_tasks_id_fk": {
-          "name": "seo_task_urls_task_id_seo_tasks_id_fk",
-          "tableFrom": "seo_task_urls",
-          "tableTo": "seo_tasks",
-          "columnsFrom": [
-            "task_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "seo_task_urls_task_id_url_pk": {
-          "name": "seo_task_urls_task_id_url_pk",
-          "columns": [
-            "task_id",
-            "url"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.seo_tasks": {
-      "name": "seo_tasks",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "code": {
-          "name": "code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "description": {
-          "name": "description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "evidence": {
-          "name": "evidence",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expected_impact": {
-          "name": "expected_impact",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "size": {
-          "name": "size",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priority": {
-          "name": "priority",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'medium'"
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'proposed'"
-        },
-        "source_report_id": {
-          "name": "source_report_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"
-        },
-        "status_changed_at": {
-          "name": "status_changed_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')"
-        },
-        "done_at": {
-          "name": "done_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_note": {
-          "name": "outcome_note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "seo_tasks_project_code_idx": {
-          "name": "seo_tasks_project_code_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "code",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "seo_tasks_project_status_idx": {
-          "name": "seo_tasks_project_status_idx",
-          "columns": [
-            {
-              "expression": "project_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "seo_tasks_project_id_projects_id_fk": {
-          "name": "seo_tasks_project_id_projects_id_fk",
-          "tableFrom": "seo_tasks",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "seo_tasks_source_report_id_reports_id_fk": {
-          "name": "seo_tasks_source_report_id_reports_id_fk",
-          "tableFrom": "seo_tasks",
-          "tableTo": "reports",
-          "columnsFrom": [
-            "source_report_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.serp_snapshot_features": {
-      "name": "serp_snapshot_features",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tracking_keyword_id": {
-          "name": "tracking_keyword_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device": {
-          "name": "device",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "feature_type": {
-          "name": "feature_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sort_order": {
-          "name": "sort_order",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "value": {
-          "name": "value",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "serp_snapshot_features_run_id_rank_check_runs_id_fk": {
-          "name": "serp_snapshot_features_run_id_rank_check_runs_id_fk",
-          "tableFrom": "serp_snapshot_features",
-          "tableTo": "rank_check_runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "serp_snapshot_features_run_id_tracking_keyword_id_device_feature_type_sort_order_pk": {
-          "name": "serp_snapshot_features_run_id_tracking_keyword_id_device_feature_type_sort_order_pk",
-          "columns": [
-            "run_id",
-            "tracking_keyword_id",
-            "device",
-            "feature_type",
-            "sort_order"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.serp_snapshot_results": {
-      "name": "serp_snapshot_results",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "tracking_keyword_id": {
-          "name": "tracking_keyword_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device": {
-          "name": "device",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rank": {
-          "name": "rank",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "url": {
-          "name": "url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "serp_snapshot_results_run_id_rank_check_runs_id_fk": {
-          "name": "serp_snapshot_results_run_id_rank_check_runs_id_fk",
-          "tableFrom": "serp_snapshot_results",
-          "tableTo": "rank_check_runs",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "serp_snapshot_results_run_id_tracking_keyword_id_device_rank_pk": {
-          "name": "serp_snapshot_results_run_id_tracking_keyword_id_device_rank_pk",
-          "columns": [
-            "run_id",
-            "tracking_keyword_id",
-            "device",
-            "rank"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

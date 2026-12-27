@@ -1,6 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { LocalSeoService } from "@/server/features/local-seo/services/LocalSeoService";
-import { requireProjectContext } from "./middleware";
+import { FeatureFlag, isFeatureFlagOn } from "@/server/lib/featureFlags";
+import {
+  requireAuthenticatedRead,
+  requireProjectContext,
+  requireProjectRead,
+} from "./middleware";
 import {
   createLocalTrackerSchema,
   localLookupSchema,
@@ -8,14 +13,14 @@ import {
   localScanIdSchema,
   localTrackerIdSchema,
   startLocalCheckSchema,
-  updateLocalAreaSchema,
   updateLocalKeywordsSchema,
+  updateLocalSettingsSchema,
 } from "@/types/schemas/local-seo";
 
 export const listLocalTrackers = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(localProjectSchema)
-  .handler(({ context }) => LocalSeoService.listTrackers(context.projectId));
+  .handler(({ context }) => LocalSeoService.listTrackers(context));
 export const lookupLocalBusiness = createServerFn({ method: "POST" })
   .middleware(requireProjectContext)
   .validator(localLookupSchema)
@@ -38,10 +43,10 @@ export const createLocalTracker = createServerFn({ method: "POST" })
     ),
   );
 export const getLocalTracker = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(localTrackerIdSchema)
   .handler(({ data, context }) =>
-    LocalSeoService.getTracker(context.projectId, data.trackerId),
+    LocalSeoService.getTracker(context, data.trackerId),
   );
 export const updateLocalKeywords = createServerFn({ method: "POST" })
   .middleware(requireProjectContext)
@@ -49,12 +54,15 @@ export const updateLocalKeywords = createServerFn({ method: "POST" })
   .handler(({ data, context }) =>
     LocalSeoService.updateKeywords({ ...data, projectId: context.projectId }),
   );
-export const updateLocalArea = createServerFn({ method: "POST" })
+export const updateLocalSettings = createServerFn({ method: "POST" })
   .middleware(requireProjectContext)
-  .validator(updateLocalAreaSchema)
+  .validator(updateLocalSettingsSchema)
   .handler(({ data, context }) =>
-    LocalSeoService.updateArea({ ...data, projectId: context.projectId }),
+    LocalSeoService.updateSettings({ ...data, projectId: context.projectId }),
   );
+export const getScheduledLocalChecksPaused = createServerFn({ method: "GET" })
+  .middleware(requireAuthenticatedRead)
+  .handler(() => isFeatureFlagOn(FeatureFlag.PauseScheduledLocalChecks));
 export const deleteLocalTracker = createServerFn({ method: "POST" })
   .middleware(requireProjectContext)
   .validator(localTrackerIdSchema)
@@ -74,7 +82,7 @@ export const startLocalCheck = createServerFn({ method: "POST" })
     ),
   );
 export const getLocalScan = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(localScanIdSchema)
   .handler(({ data, context }) =>
     LocalSeoService.getScan(context.projectId, data.scanId),

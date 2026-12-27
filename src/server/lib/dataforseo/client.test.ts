@@ -1,5 +1,6 @@
 /* eslint-disable max-lines */
 import { describe, expect, it, vi } from "vitest";
+import { settleSearchHold } from "@/server/billing/search";
 import {
   AUTUMN_SEO_DATA_BALANCE_FEATURE_ID,
   AUTUMN_SEO_DATA_TOPUP_BALANCE_FEATURE_ID,
@@ -88,12 +89,12 @@ vi.mock("@/server/lib/dataforseo/labs", () => ({
   fetchSerpCompetitors: vi.fn(),
 }));
 vi.mock("@/server/lib/dataforseo/serp", () => ({
-  postSerpReadTasks: vi.fn(),
-  SERP_READS_PER_QUERY: 3,
+  postSerpTask: vi.fn(),
+  postGoogleJobsTask: vi.fn(),
   postRankCheckTasks: vi.fn(),
   fetchLocalSerp: vi.fn(),
   postLocalSerpTasks: vi.fn(),
-  clampSerpDepth: (depth: number) => depth,
+  postLocalRankCheckTasks: vi.fn(),
   SERP_ANALYSIS_DEPTH: 20,
 }));
 vi.mock("@/server/lib/dataforseo/business", () => ({
@@ -119,12 +120,7 @@ vi.mock("@/server/lib/dataforseo/lighthouse", () => ({
   fetchLighthouseResult: vi.fn(),
 }));
 vi.mock("@/server/lib/dataforseo/ai", () => ({
-  fetchLlmMentionsSearch: vi.fn(),
-  fetchLlmAggregatedMetrics: vi.fn(),
-  fetchLlmTopPages: vi.fn(),
-  fetchLlmCrossAggregatedMetrics: vi.fn(),
   fetchLlmResponse: vi.fn(),
-  resolveLlmMentionsLimit: (limit?: number) => limit ?? 100,
   LLM_RESPONSE_WEB_SEARCH_DEFAULT: true,
 }));
 
@@ -140,8 +136,9 @@ import { dataforseoPricing } from "@/server/lib/dataforseo/pricing";
 import { DataforseoChargedTaskError } from "@/server/lib/dataforseo/envelope";
 import { AppError } from "@/server/lib/errors";
 import { fetchBacklinksSummary } from "@/server/lib/dataforseo/backlinks";
-import { postSerpReadTasks } from "@/server/lib/dataforseo/serp";
+import { postRankCheckTasks, postSerpTask } from "@/server/lib/dataforseo/serp";
 import { postAiTrackingTasks } from "@/server/lib/dataforseo/ai-tracking";
+import { fetchLlmResponse } from "@/server/lib/dataforseo/ai";
 
 const billingCustomer = {
   organizationId: "org_123",
@@ -358,6 +355,29 @@ describe("meterDataforseoCall", () => {
   });
 });
 
+it("settles the reported cost when a scheduled model call fails without a receipt", async () => {
+  setupHostedMode();
+  mockMonthlyBalance(5000);
+  const failure = new AppError("UPSTREAM_UNAVAILABLE", "HTTP 500", {
+    chargedUsd: "0.002",
+  });
+  vi.mocked(fetchLlmResponse).mockRejectedValueOnce(failure);
+  await expect(
+    createDataforseoClient(billingCustomer).aiSearch.llmResponse({
+      modelSlug: "claude",
+      modelName: "claude-sonnet-5",
+      userPrompt: "Best rank tracker?",
+    }),
+  ).rejects.toBe(failure);
+  expect(finalizeMock).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      action: "confirm",
+      overrideValue: creditsForProviderUsd(0.002),
+    }),
+    {},
+  );
+});
+
 describe("AI visibility queued posts", () => {
   const input = {
     engine: "chatgpt" as const,
@@ -369,7 +389,7 @@ describe("AI visibility queued posts", () => {
     ],
   };
 
-  it("holds credits at post and charges the arrived answers as one rounded sum", async () => {
+  it("charges the provider's submission cost as one rounded sum", async () => {
     setupHostedMode();
     mockMonthlyBalance(5000);
     vi.mocked(postAiTrackingTasks).mockResolvedValue({
@@ -381,12 +401,10 @@ describe("AI visibility queued posts", () => {
     });
 
     const client = createDataforseoClient(billingCustomer);
-    const { hold } = await client.aiSearch.trackingTaskPost(input);
+    const { hold, postedCostUsd } =
+      await client.aiSearch.trackingTaskPost(input);
     expect(finalizeMock).not.toHaveBeenCalled();
-    await client.aiSearch.settleTrackingHold({
-      hold: hold!,
-      costs: [0.0011, 0.0011],
-    });
+    await settleSearchHold(billingCustomer, hold!, [postedCostUsd!]);
 
     // Rounding each answer up would charge 4 credits; the sum rounds to 3.
     expect(finalizeMock).toHaveBeenCalledExactlyOnceWith(
@@ -397,6 +415,21 @@ describe("AI visibility queued posts", () => {
       }),
       {},
     );
+  });
+
+  it("releases a fully rejected AI batch before a retry can reserve credits", async () => {
+    setupHostedMode();
+    mockMonthlyBalance(5000);
+    vi.mocked(postAiTrackingTasks).mockResolvedValueOnce({
+      data: [],
+      billing: { costUsd: 0, path: ["task_post"] },
+    });
+    const result =
+      await createDataforseoClient(billingCustomer).aiSearch.trackingTaskPost(
+        input,
+      );
+    expect(result).toEqual({ tasks: [], hold: null });
+    expect(finalizeMock.mock.calls[0][0]).toMatchObject({ action: "release" });
   });
 
   it("releases the hold when the post fails", async () => {
@@ -415,7 +448,28 @@ describe("AI visibility queued posts", () => {
   });
 });
 
-describe("readsTaskPostBatch", () => {
+it("releases the rank check hold when the whole request fails with a cost", async () => {
+  setupHostedMode();
+  mockMonthlyBalance(5000);
+  const failure = new AppError("UPSTREAM_UNAVAILABLE", "HTTP 500", {
+    chargedUsd: "0.002",
+  });
+  vi.mocked(postRankCheckTasks).mockRejectedValueOnce(failure);
+  await expect(
+    createDataforseoClient(billingCustomer).serp.rankCheckTaskPost({
+      locationCode: 2840,
+      languageCode: "en",
+      depth: 10,
+      tasks: [{ keyword: "running shoes", keywordId: "kw", device: "desktop" }],
+    }),
+  ).rejects.toBe(failure);
+  expect(finalizeMock).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ action: "release" }),
+    {},
+  );
+});
+
+describe("taskPostBatch", () => {
   const input = {
     keyword: "running shoes",
     locationCode: 2840,
@@ -424,35 +478,44 @@ describe("readsTaskPostBatch", () => {
     depth: 10,
   };
   const callEstimate = creditsForProviderUsd(
-    dataforseoPricing.serp.readsTaskPost(input),
+    dataforseoPricing.serp.taskPost(input),
   );
   // 2 * ceil(1.28) = 4 credits for two calls, not ceil(2.56) = 3 for their
   // summed cost: each call is credited as it would be unbatched.
   const billed = {
-    data: ["task-1", "task-2", "task-3"],
+    data: "task-1",
     billing: {
       costUsd: 0.001,
       path: ["v3", "serp", "google", "organic", "task_post"],
     },
   };
 
-  it("bills the batch with one hold on the summed estimate and one confirm on the billed calls", async () => {
+  it("bills submitted SERP tasks and excludes the cost on an HTTP error", async () => {
     setupHostedMode();
     mockMonthlyBalance(5000);
-    vi.mocked(postSerpReadTasks)
+    vi.mocked(postSerpTask)
       .mockResolvedValueOnce(billed)
       .mockRejectedValueOnce(
-        new AppError("UPSTREAM_UNAVAILABLE", "DataForSEO timed out"),
+        new AppError("UPSTREAM_UNAVAILABLE", "HTTP 500", {
+          chargedUsd: "0.002",
+        }),
       )
-      .mockResolvedValueOnce(billed);
+      .mockRejectedValueOnce(
+        new DataforseoChargedTaskError("Task failed", billed.billing),
+      );
 
     const client = createDataforseoClient(billingCustomer);
-    const settled = await client.serp.readsTaskPostBatch([input, input, input]);
+    const onBilled = vi.fn();
+    const settled = await client.serp.taskPostBatch(
+      [input, input, input],
+      onBilled,
+    );
+    expect(onBilled.mock.calls).toEqual([[0.001], [0.001]]);
 
     expect(settled.map((outcome) => outcome.status)).toEqual([
       "fulfilled",
       "rejected",
-      "fulfilled",
+      "rejected",
     ]);
     expect(checkMock).toHaveBeenCalledTimes(1);
     expect(checkMock.mock.calls[0][0]).toMatchObject({
@@ -478,10 +541,10 @@ describe("readsTaskPostBatch", () => {
         balance: { remaining: balance },
       };
     });
-    vi.mocked(postSerpReadTasks).mockResolvedValue(billed);
+    vi.mocked(postSerpTask).mockResolvedValue(billed);
 
     const client = createDataforseoClient(billingCustomer);
-    const settled = await client.serp.readsTaskPostBatch([input, input, input]);
+    const settled = await client.serp.taskPostBatch([input, input, input]);
 
     expect(settled.every((outcome) => outcome.status === "fulfilled")).toBe(
       true,

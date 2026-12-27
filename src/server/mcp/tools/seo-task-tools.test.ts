@@ -12,14 +12,15 @@ import {
   saveSeoTasksTool,
   updateSeoTaskStatusTool,
 } from "./seo-task-tools";
+import type { ToolContext } from "@/server/mcp/context";
 import { makeToolContext } from "./tool-test-support";
 
-const { testDb, getProjectForOrganization } = await vi.hoisted(async () => {
+const { testDb, getAccessibleProject } = await vi.hoisted(async () => {
   const { createAiVisibilityTestDb } =
     await import("@/server/features/ai-visibility/aiVisibilityTestDb");
   return {
     testDb: await createAiVisibilityTestDb(),
-    getProjectForOrganization: vi.fn(),
+    getAccessibleProject: vi.fn(),
   };
 });
 
@@ -30,7 +31,7 @@ vi.mock("@/db/runBatch", () => ({
   DB_BATCH_SIZE: 100,
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
-  ProjectService: { getProjectForOrganization },
+  ProjectService: { getAccessibleProject },
 }));
 
 // Projects "project" and "other" belong to different organizations; the
@@ -52,8 +53,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   await testDb.client.execute("DELETE FROM seo_tasks");
-  getProjectForOrganization.mockImplementation(
-    async (organizationId: string, projectId: string) =>
+  getAccessibleProject.mockImplementation(
+    async ({ organizationId }: ToolContext["auth"], projectId: string) =>
       (organizationId === "organization" && projectId === "project") ||
       (organizationId === "other-org" && projectId === "other")
         ? { id: projectId, organizationId }
@@ -162,7 +163,7 @@ describe("SEO task tools", () => {
   it("refuses a project outside the caller's organization", async () => {
     await expect(
       listSeoTasksTool.handler({ projectId: "other" }, context),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("never reaches another project's task or report by id", async () => {

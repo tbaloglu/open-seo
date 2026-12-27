@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   captureServerEvent: vi.fn(),
   getOAuthState: vi.fn(),
   saveSignupCampaign: vi.fn(),
-  findUnclaimedGuest: vi.fn(),
 }));
 
 vi.mock("cloudflare:workers", () => ({
@@ -18,10 +17,6 @@ vi.mock("@/server/lib/posthog", () => ({
 vi.mock("@/server/auth/repositories/AuthRepository", () => ({
   AuthRepository: { saveSignupCampaign: mocks.saveSignupCampaign },
 }));
-vi.mock("@/server/auth/repositories/GuestAccountRepository", () => ({
-  GuestAccountRepository: { findUnclaimedGuest: mocks.findUnclaimedGuest },
-}));
-
 const user = { id: "user_1", analyticsOptedOut: false };
 const mcpAuthorize = "/api/auth/oauth2/authorize?client_id=c&sig=s";
 
@@ -85,7 +80,6 @@ describe("captureSignUpCompleted", () => {
 describe("saveSignUpSource", () => {
   beforeEach(() => {
     mocks.getOAuthState.mockResolvedValue(null);
-    mocks.findUnclaimedGuest.mockResolvedValue(null);
   });
 
   it("saves the tags of a link from behind email verification", async () => {
@@ -94,6 +88,9 @@ describe("saveSignUpSource", () => {
 
     await saveSignUpSource("user_1", {
       path: "/sign-up/email",
+      request: new Request("https://app.openseo.so/api/auth/sign-up/email", {
+        headers: { "cf-ipcountry": "US" },
+      }),
       body: {
         callbackURL: `https://openseo.so/verify-email?redirect=${encodeURIComponent(onboarding)}`,
       },
@@ -101,6 +98,9 @@ describe("saveSignUpSource", () => {
 
     expect(mocks.saveSignupCampaign).toHaveBeenCalledWith("user_1", {
       entry: "app",
+      landingPage: null,
+      lastPage: null,
+      referrerDomain: null,
       wasGuest: false,
       agent: null,
       utmMedium: "referral",
@@ -108,6 +108,37 @@ describe("saveSignUpSource", () => {
       utmCampaign: null,
       utmContent: null,
     });
+  });
+
+  it("attributes a checkout signup to the original sponsored tool even after OAuth", async () => {
+    mocks.getOAuthState.mockResolvedValue({
+      newUserURL: "/subscribe?plan=pro",
+      signupSource: {
+        landing_page: "/backlink-checker",
+        last_page: "/pricing",
+        referrer_domain: "links.weekly.co.uk",
+        utm_source: "weekly",
+        utm_content: "header",
+      },
+    });
+    await saveSignUpSource("user_1", {
+      path: "/callback/google",
+      request: new Request("https://app.openseo.so/api/auth/callback/google", {
+        headers: {
+          cookie: "openseo_privacy=a0.d0.m0; openseo_conversion_choice=1",
+        },
+      }),
+    });
+    expect(mocks.saveSignupCampaign).toHaveBeenCalledWith(
+      "user_1",
+      expect.objectContaining({
+        landingPage: "/backlink-checker",
+        lastPage: "/pricing",
+        referrerDomain: "weekly.co.uk",
+        utmSource: "weekly",
+        utmContent: "header",
+      }),
+    );
   });
 
   it("names the agent whose connect window sent them to sign up", async () => {
@@ -126,21 +157,44 @@ describe("saveSignUpSource", () => {
     );
   });
 
-  it("credits a guest claim to the agent that made the guest", async () => {
-    mocks.findUnclaimedGuest.mockResolvedValue({ agent: "localhost" });
-
+  it("ignores signup links and callback tags after a conversion opt-out", async () => {
     await saveSignUpSource("user_1", {
-      path: "/callback/google",
-      headers: new Headers({ cookie: `openseo_guest_claim=${"a".repeat(43)}` }),
+      path: "/sign-up/email",
+      body: {
+        callbackURL: "/onboarding?utm_source=direct",
+        signupSource: { landing_page: "/", utm_source: "weekly" },
+      },
+      request: new Request("https://app.openseo.so/api/auth/sign-up/email", {
+        headers: {
+          "cf-ipcountry": "US",
+          cookie: "openseo_privacy=a1.d1.m2; openseo_conversion_choice=0",
+        },
+      }),
     });
-
-    expect(mocks.findUnclaimedGuest).toHaveBeenCalledWith("a".repeat(43));
     expect(mocks.saveSignupCampaign).toHaveBeenCalledWith(
       "user_1",
       expect.objectContaining({
-        entry: "mcp",
-        wasGuest: true,
-        agent: "localhost",
+        landingPage: null,
+        lastPage: null,
+        utmSource: null,
+      }),
+    );
+  });
+
+  it("ignores retired claim cookies when attributing an app sign-up", async () => {
+    await saveSignUpSource("user_1", {
+      path: "/callback/google",
+      headers: new Headers({
+        cookie: `__Host-openseo_guest_claim=${"a".repeat(43)}`,
+      }),
+    });
+
+    expect(mocks.saveSignupCampaign).toHaveBeenCalledWith(
+      "user_1",
+      expect.objectContaining({
+        entry: "app",
+        wasGuest: false,
+        agent: null,
       }),
     );
   });

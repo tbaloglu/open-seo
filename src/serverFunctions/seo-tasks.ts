@@ -1,7 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { SeoTaskService } from "@/server/features/seo-tasks/services/SeoTaskService";
-import { requireProjectContext } from "@/serverFunctions/middleware";
+import {
+  requireProjectContext,
+  requireProjectRead,
+} from "@/serverFunctions/middleware";
 import {
   SEO_TASK_MAX_LIST_LIMIT,
   SEO_TASK_MAX_TEXT_CHARS,
@@ -21,7 +24,7 @@ const listSchema = z.object({
 });
 
 export const listSeoTasks = createServerFn({ method: "POST" })
-  .middleware(requireProjectContext)
+  .middleware(requireProjectRead)
   .validator(listSchema)
   .handler(({ data, context }) =>
     SeoTaskService.list({
