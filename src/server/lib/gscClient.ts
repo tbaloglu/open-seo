@@ -1,7 +1,7 @@
 import { getGoogleAccessToken } from "@/server/features/google/googleOAuth";
 import { getGoogleAccessMode } from "@/server/features/google/googleAccess";
 import { getGatewayGoogleFetch } from "@/server/features/google/gatewayGoogle";
-import { GSC_OAUTH_PROVIDER_ID } from "@/shared/gsc";
+import { GSC_OAUTH_PROVIDER_ID, type GscSearchScope } from "@/shared/gsc";
 import { GscApiError, GscTokenError } from "./gscErrors";
 
 export { GscApiError, GscTokenError } from "./gscErrors";
@@ -23,7 +23,8 @@ export type GscSearchAnalyticsRow = {
   clicks: number;
   impressions: number;
   ctr: number;
-  position: number;
+  /** Omitted by Google for `discover`, `googleNews`, and `scope: "generativeAi"`. */
+  position?: number;
 };
 
 export type GscDimensionFilter = {
@@ -43,6 +44,7 @@ export type GscSearchAnalyticsRequest = {
   rowLimit?: number;
   startRow?: number;
   type?: string;
+  scope?: GscSearchScope;
   dataState?: string;
   aggregationType?: string;
 };

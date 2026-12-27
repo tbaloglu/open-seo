@@ -34,16 +34,16 @@ const gscRow = (position: number, impressions = 100) => ({
   position,
 });
 
-describe("search console MCP tools", () => {
-  beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({
-      id: "project_1",
-      locationCode: 2840,
-      languageCode: "en",
-    });
-    mocks.hasGoogleOAuthConfig.mockResolvedValue(true);
+beforeEach(() => {
+  mocks.getProjectForOrganization.mockResolvedValue({
+    id: "project_1",
+    locationCode: 2840,
+    languageCode: "en",
   });
+  mocks.hasGoogleOAuthConfig.mockResolvedValue(true);
+});
 
+describe("get_search_console_performance", () => {
   it("returns performance rows on success and passes filters through", async () => {
     mocks.GscService.getPerformance.mockResolvedValue({
       siteUrl: "https://example.com/",
@@ -106,7 +106,7 @@ describe("search console MCP tools", () => {
     expect(text?.type === "text" && text.text).toContain("4.0%");
   });
 
-  it("applies position/impression filters server-side over the full window and paginates in Google row space", async () => {
+  it("applies position/impression filters server-side over Google's largest page and paginates in Google row space", async () => {
     mocks.GscService.getPerformance.mockResolvedValue({
       siteUrl: "https://example.com/",
       connectedBy: "alice@example.com",
@@ -114,7 +114,7 @@ describe("search console MCP tools", () => {
         dimensions: ["query"],
         startDate: "2026-04-27",
         endDate: "2026-05-25",
-        rowLimit: 1000,
+        rowLimit: 25000,
         startRow: 10,
       },
       rows: [
@@ -141,7 +141,8 @@ describe("search console MCP tools", () => {
       );
 
     expect(mocks.GscService.getPerformance).toHaveBeenCalledWith(
-      expect.objectContaining({ rowLimit: 1000, startRow: 10 }),
+      // Low-click rows sit past Google's first 1,000 (sorted by clicks).
+      expect.objectContaining({ rowLimit: 25000, startRow: 10 }),
     );
     expect(mocks.GscService.getPerformance).toHaveBeenCalledWith(
       expect.not.objectContaining({ minPosition: 5 }),
@@ -217,18 +218,82 @@ describe("search console MCP tools", () => {
     expect(first.type === "text" && first.text).not.toContain("reconnect");
   });
 
-  it("rejects searchAppearance combined with another dimension", async () => {
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
-    const result = await getSearchConsolePerformanceTool.handler(
-      { projectId: "project_1", dimensions: ["query", "searchAppearance"] },
-      toolContext,
-    );
+  it.each<
+    [
+      string,
+      Partial<
+        Parameters<
+          typeof searchConsoleTools.getSearchConsolePerformanceTool.handler
+        >[0]
+      >,
+    ]
+  >([
+    [
+      "searchAppearance with another dimension",
+      { dimensions: ["query", "searchAppearance"] },
+    ],
+    ["a half-specified explicit date range", { startDate: "2026-01-01" }],
+    [
+      "generativeAi on Google News",
+      { scope: "generativeAi", type: "googleNews" },
+    ],
+    [
+      "generativeAi with the query dimension",
+      { scope: "generativeAi", dimensions: ["query"] },
+    ],
+    [
+      "generativeAi with a position filter",
+      { scope: "generativeAi", minPosition: 5 },
+    ],
+    [
+      "generativeAi on Discover by device",
+      { scope: "generativeAi", type: "discover", dimensions: ["device"] },
+    ],
+  ])("rejects %s before calling Google", async (_label, args) => {
+    const result =
+      await searchConsoleTools.getSearchConsolePerformanceTool.handler(
+        { projectId: "project_1", ...args },
+        toolContext,
+      );
 
     expect(result.structuredContent).toMatchObject({
       reason: "invalid_request",
     });
     expect(mocks.GscService.getPerformance).not.toHaveBeenCalled();
+  });
+
+  it("reads AI features alone and says so in the answer", async () => {
+    mocks.GscService.getPerformance.mockResolvedValue({
+      siteUrl: "https://example.com/",
+      request: {
+        dimensions: ["page"],
+        scope: "generativeAi",
+        startDate: "2026-11-01",
+        endDate: "2026-11-30",
+      },
+      rows: [
+        {
+          keys: ["https://example.com/guide"],
+          clicks: 4,
+          impressions: 125,
+          ctr: 0.032,
+        },
+      ],
+    });
+    const result =
+      await searchConsoleTools.getSearchConsolePerformanceTool.handler(
+        { projectId: "project_1", scope: "generativeAi" },
+        toolContext,
+      );
+
+    expect(mocks.GscService.getPerformance).toHaveBeenCalledWith(
+      expect.objectContaining({ scope: "generativeAi" }),
+    );
+    expect(result.structuredContent).toMatchObject({
+      scope: "generativeAi",
+      rowCount: 1,
+    });
+    expect(textContent(result)).toContain("AI features only");
   });
 
   it("rejects a range whose start is after its end, before checking Google's 16 months", async () => {
@@ -247,20 +312,6 @@ describe("search console MCP tools", () => {
     expect(mocks.GscService.getPerformance).not.toHaveBeenCalled();
   });
 
-  it("rejects a half-specified explicit date range", async () => {
-    const { getSearchConsolePerformanceTool } = searchConsoleTools;
-
-    const result = await getSearchConsolePerformanceTool.handler(
-      { projectId: "project_1", startDate: "2026-01-01" },
-      toolContext,
-    );
-
-    expect(result.structuredContent).toMatchObject({
-      reason: "invalid_request",
-    });
-    expect(mocks.GscService.getPerformance).not.toHaveBeenCalled();
-  });
-
   it("returns a setup message in self-hosted mode without a Google client", async () => {
     mocks.hasGoogleOAuthConfig.mockResolvedValue(false);
     const { getSearchConsolePerformanceTool } = searchConsoleTools;
@@ -275,7 +326,9 @@ describe("search console MCP tools", () => {
     });
     expect(mocks.GscService.getPerformance).not.toHaveBeenCalled();
   });
+});
 
+describe("inspect_urls", () => {
   it("inspects multiple URLs and reports partial failures inline", async () => {
     mocks.GscService.inspectUrls.mockResolvedValue({
       siteUrl: "sc-domain:example.com",

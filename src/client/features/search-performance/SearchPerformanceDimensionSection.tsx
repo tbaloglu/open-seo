@@ -13,6 +13,7 @@ export function DimensionSection({
   tableQuery,
   keyLabel,
   showPosition,
+  showAiShare,
   page,
   pageSize,
   onPageChange,
@@ -28,6 +29,7 @@ export function DimensionSection({
   >;
   keyLabel: string;
   showPosition: boolean;
+  showAiShare: boolean;
   page: number;
   pageSize: number;
   onPageChange: (page: number) => void;
@@ -75,6 +77,7 @@ export function DimensionSection({
           rows={tableData.rows}
           keyLabel={keyLabel}
           showPosition={showPosition}
+          showAiShare={showAiShare}
           isFiltered={isFiltered}
           isPastEnd={isPastEnd}
           onClearFilters={onClearFilters}

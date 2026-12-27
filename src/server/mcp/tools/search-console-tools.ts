@@ -17,10 +17,12 @@ import { getGoogleAccessMode } from "@/server/features/google/googleAccess";
 import { hasGoogleOAuthConfig } from "@/server/features/google/oauth-config";
 import { GscService } from "@/server/features/gsc/services/GscService";
 import {
+  GSC_API_MAX_ROW_LIMIT,
   GSC_DATE_RANGES,
   GSC_DEFAULT_ROW_LIMIT,
   GSC_DIMENSIONS,
   GSC_FILTER_OPERATORS,
+  GSC_GENERATIVE_AI_TYPES,
   GSC_MAX_ROW_LIMIT,
   GSC_SEARCH_TYPES,
   resolveDateRange,
@@ -32,7 +34,10 @@ import {
   GscNotConnectedError,
   GscTokenError,
 } from "@/server/lib/gscErrors";
-import { GSC_SELF_HOSTED_SETUP_DOCS_URL } from "@/shared/gsc";
+import {
+  GSC_SEARCH_SCOPES,
+  GSC_SELF_HOSTED_SETUP_DOCS_URL,
+} from "@/shared/gsc";
 
 type GscPerfRow = {
   keys?: string[];
@@ -238,6 +243,12 @@ const perfInputSchema = {
     .enum(GSC_SEARCH_TYPES)
     .optional()
     .describe("Search type (default web)."),
+  scope: z
+    .enum(GSC_SEARCH_SCOPES)
+    .optional()
+    .describe(
+      "'overall' (default, includes AI features) or 'generativeAi': only AI Overviews, AI Mode, and Discover AI features. generativeAi needs type 'web' or 'discover', starts 2026-05-18, and has no query, searchAppearance, or position (dimensions default to ['page']).",
+    ),
   dataState: z
     .enum(["all", "final"])
     .optional()
@@ -246,12 +257,56 @@ const perfInputSchema = {
 
 type PerfArgs = z.infer<z.ZodObject<typeof perfInputSchema>>;
 
+const GENERATIVE_AI_UNSUPPORTED_DIMENSIONS = new Set([
+  "query",
+  "searchAppearance",
+]);
+
+/** Requests Google would reject, or silently answer for another window. */
+function validatePerformanceArgs(args: PerfArgs): string | null {
+  // GSC rejects searchAppearance combined with any other dimension.
+  if (
+    args.dimensions?.includes("searchAppearance") &&
+    args.dimensions.length > 1
+  ) {
+    return "searchAppearance must be the only dimension when used.";
+  }
+  if (args.scope === "generativeAi") {
+    const type = args.type ?? "web";
+    if (!GSC_GENERATIVE_AI_TYPES.some((allowed) => allowed === type)) {
+      return "scope 'generativeAi' is only supported when type is 'web' or 'discover'.";
+    }
+    const used = [
+      ...(args.dimensions ?? []),
+      ...(args.filters ?? []).map((filter) => filter.dimension),
+    ];
+    if (
+      used.some((dimension) =>
+        GENERATIVE_AI_UNSUPPORTED_DIMENSIONS.has(dimension),
+      )
+    ) {
+      return "scope 'generativeAi' does not report queries or searchAppearance. Group or filter by page, country, device (type 'web' only), or date.";
+    }
+    if (type === "discover" && used.includes("device")) {
+      return "Discover does not support the device dimension or filter.";
+    }
+    if (args.minPosition !== undefined || args.maxPosition !== undefined) {
+      return "Google omits average position for scope 'generativeAi', so minPosition and maxPosition cannot be used.";
+    }
+  }
+  // A half-specified explicit range would silently fall back to a default window.
+  if (Boolean(args.startDate) !== Boolean(args.endDate)) {
+    return "Provide both startDate and endDate, or neither (use dateRange instead).";
+  }
+  return null;
+}
+
 export const getSearchConsolePerformanceTool = {
   name: "get_search_console_performance",
   config: {
     title: "Get Google Search Console performance",
     description:
-      "Get Google Search Console performance for the project's connected property: clicks, impressions, CTR, and average position by query, page, country, device, or date. This is first-party data: use it for what already ranks, near-ranking queries, and pages with real demand. Use minPosition, maxPosition, and minImpressions instead of fetching everything: Google can't filter by position, so they are applied server-side over the top 1000 rows by clicks. ctr is a 0-1 fraction; position is a 1-based average, omitted for type 'discover' or 'googleNews' because Google does not report it there. Dates are Pacific Time, and the last ~3 days may be incomplete. Reads only the project's connected Search Console property. Uses no credits. For a page's index status, use inspect_urls.",
+      "Get Google Search Console performance for the project's connected property: clicks, impressions, CTR, and average position by query, page, country, device, or date. This is first-party data: use it for what already ranks, near-ranking queries, and pages with real demand. Use minPosition, maxPosition, and minImpressions instead of fetching everything: Google can't filter by position, so they are applied server-side over the top 25,000 rows by clicks. ctr is a 0-1 fraction; position is a 1-based average, omitted for type 'discover' or 'googleNews' and for scope 'generativeAi', because Google does not report it there. Set scope to 'generativeAi' for clicks, impressions and CTR from AI Overviews, AI Mode and Discover's AI features only, by page, country, device or date (from 2026-05-18, no queries). To get AI's share of a page's clicks, compare it with the same call at the default scope, which includes them. Dates are Pacific Time, and the last ~3 days may be incomplete. Reads only the project's connected Search Console property. Uses no credits. For a page's index status, use inspect_urls.",
     inputSchema: perfInputSchema,
     outputSchema: searchConsoleSchema,
     annotations: {
@@ -278,24 +333,8 @@ export const getSearchConsolePerformanceTool = {
       `/p/${args.projectId}/search-performance`,
     );
 
-    // GSC rejects searchAppearance combined with any other dimension.
-    if (
-      args.dimensions &&
-      args.dimensions.includes("searchAppearance") &&
-      args.dimensions.length > 1
-    ) {
-      return invalidRequest(
-        meta,
-        "searchAppearance must be the only dimension when used.",
-      );
-    }
-    // A half-specified explicit range would silently fall back to a default window.
-    if (Boolean(args.startDate) !== Boolean(args.endDate)) {
-      return invalidRequest(
-        meta,
-        "Provide both startDate and endDate, or neither (use dateRange instead).",
-      );
-    }
+    const validationError = validatePerformanceArgs(args);
+    if (validationError) return invalidRequest(meta, validationError);
 
     // A range wholly older than Google's 16 months would clamp to a start
     // after its end, which Google rejects (fork: the archive may have it).
@@ -318,9 +357,10 @@ export const getSearchConsolePerformanceTool = {
     try {
       const requestedLimit = args.rowLimit ?? GSC_DEFAULT_ROW_LIMIT;
       const metricFilter = pickMetricFilter(args);
-      // Google can't filter by position or impressions, so with a metric filter
-      // we fetch the full window and filter here; fetched == returned otherwise.
-      const fetchLimit = metricFilter ? GSC_MAX_ROW_LIMIT : requestedLimit;
+      // Google can't filter by position or impressions and sorts by clicks, so
+      // with a metric filter we fetch its largest page (where the low-click
+      // matches live) and filter here; fetched == returned otherwise.
+      const fetchLimit = metricFilter ? GSC_API_MAX_ROW_LIMIT : requestedLimit;
       const result = await GscService.getPerformance({
         projectId: args.projectId,
         dimensions: args.dimensions,
@@ -331,6 +371,7 @@ export const getSearchConsolePerformanceTool = {
         rowLimit: fetchLimit,
         startRow: args.startRow,
         type: args.type,
+        scope: args.scope,
         dataState: args.dataState,
       } satisfies GscPerformanceInput);
       const dimensions = result.request.dimensions ?? ["query"];
@@ -360,8 +401,10 @@ export const getSearchConsolePerformanceTool = {
         args.startDate && args.startDate < result.request.startDate
           ? `\nGoogle no longer has days before ${result.request.startDate}; the range starts there. Older data: get_archived_search_performance.`
           : "";
+      const scopeText =
+        result.request.scope === "generativeAi" ? " · AI features only" : "";
       const header =
-        `${result.siteUrl} · ${dimensions.join("+")} · ${result.request.startDate}→${result.request.endDate} · ` +
+        `${result.siteUrl}${scopeText} · ${dimensions.join("+")} · ${result.request.startDate}→${result.request.endDate} · ` +
         `${rows.length} row${rows.length === 1 ? "" : "s"}${filterText}${hasMore ? ` (more available — call again with startRow=${nextStartRow})` : ""}${archiveNote}`;
       const text =
         rows.length > 0
@@ -374,6 +417,7 @@ export const getSearchConsolePerformanceTool = {
         structuredContent: {
           ok: true,
           siteUrl: result.siteUrl,
+          ...(result.request.scope ? { scope: result.request.scope } : {}),
           startDate: result.request.startDate,
           endDate: result.request.endDate,
           dimensions,

@@ -130,7 +130,11 @@ async function eachGscPage(
       dataState: "all",
     });
     await write(
-      rows.map((row) => ({ ...row, keys: row.keys ?? [] })),
+      rows.map((row) => ({
+        ...row,
+        keys: row.keys ?? [],
+        position: row.position ?? 0,
+      })),
       page === 0,
     );
     total += rows.length;

@@ -1,10 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
+import { AppError } from "@/server/lib/errors";
 import {
   GscNotConnectedError,
   GscService,
   isExpectedGrantFailure,
 } from "@/server/features/gsc/services/GscService";
 import {
+  GSC_API_MAX_ROW_LIMIT,
   resolveDateRange,
   type GscPerformanceFilter,
 } from "@/server/features/gsc/searchAnalytics";
@@ -12,13 +14,17 @@ import {
   buildClickChanges,
   buildDailyTrend,
   buildStrikingDistanceRows,
-  previousClicksLookup,
+  clicksLookup,
   previousPeriod,
   sumSearchTotals,
   toDimensionRows,
 } from "@/server/features/gsc/searchPerformanceReport";
 import { requireProjectContext } from "@/serverFunctions/middleware";
+import type { GscSearchScope } from "@/shared/gsc";
 import {
+  effectiveSearchScope,
+  searchSupportsQueries,
+  type SearchPerformanceTableDimension,
   type SearchPerformanceType,
   searchPerformanceDetailInputSchema,
   searchPerformanceDimensionInputSchema,
@@ -26,8 +32,6 @@ import {
   searchPerformanceTableInputSchema,
 } from "@/types/schemas/search-performance";
 
-// query x page fan-out needs more rows to find the 5..20 band.
-const STRIKING_DISTANCE_FETCH_LIMIT = 1000;
 // dimensions:["date"] returns one row per day; the longest range is ~92 days.
 const DAILY_ROW_LIMIT = 200;
 const COUNTRY_ROW_LIMIT = 25;
@@ -38,6 +42,26 @@ const EXPORT_ROW_LIMIT = 1000;
 const COMPARISON_ROW_LIMIT = 1000;
 const RELATED_ROW_LIMIT = 10;
 
+/** The search type and scope Google gets, and whether that view has queries.
+ *  A view without queries (Discover, Google News, AI search) is refused when
+ *  asked for a query table, rather than sent to Google to fail there. */
+function resolveView(data: {
+  searchType: SearchPerformanceType;
+  searchScope: GscSearchScope;
+  dimension?: SearchPerformanceTableDimension;
+}) {
+  const type = data.searchType;
+  const scope = effectiveSearchScope(type, data.searchScope);
+  const hasQueries = searchSupportsQueries(type, scope);
+  if (data.dimension === "query" && !hasQueries) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "This Search Console view does not report individual queries.",
+    );
+  }
+  return { type, scope, hasQueries };
+}
+
 /** Build GSC filter groups shared by every call. Device, page, and query apply everywhere;
  *  country applies everywhere except the country breakdown itself (so the
  *  dropdown keeps every option visible while one country is selected).
@@ -45,6 +69,7 @@ const RELATED_ROW_LIMIT = 10;
  *  link is dropped there. */
 function buildGscFilters(data: {
   searchType: SearchPerformanceType;
+  searchScope: GscSearchScope;
   device?: string;
   country?: string;
   pageFilter?: { operator: "contains" | "equals"; expression: string };
@@ -59,8 +84,14 @@ function buildGscFilters(data: {
       : [];
   if (data.pageFilter)
     nonCountryFilters.push({ dimension: "page", ...data.pageFilter });
-  // Discover and Google News have no query dimension to filter on.
-  if (data.queryFilter && data.searchType === "web")
+  // Discover, Google News and AI search have no query dimension to filter on.
+  if (
+    data.queryFilter &&
+    searchSupportsQueries(
+      data.searchType,
+      effectiveSearchScope(data.searchType, data.searchScope),
+    )
+  )
     nonCountryFilters.push({ dimension: "query", ...data.queryFilter });
   const filters: GscPerformanceFilter[] = data.country
     ? [
@@ -94,30 +125,31 @@ export const getSearchPerformanceReport = createServerFn({ method: "POST" })
     const prev = previousPeriod(startDate, endDate);
     const projectId = context.projectId;
     const { nonCountryFilters, filters } = buildGscFilters(data);
-    const type = data.searchType;
+    const { type, scope, hasQueries } = resolveView(data);
+    const isAi = scope === "generativeAi";
+    const daily = {
+      projectId,
+      type,
+      dimensions: ["date" as const],
+      filters,
+      rowLimit: DAILY_ROW_LIMIT,
+    };
+    const none = { rows: [] };
 
     try {
-      const [current, previous, queryPages, countries] = await Promise.all([
-        GscService.getPerformance({
-          projectId,
-          startDate,
-          endDate,
-          type,
-          dimensions: ["date"],
-          filters,
-          rowLimit: DAILY_ROW_LIMIT,
-        }),
-        GscService.getPerformance({
-          projectId,
-          startDate: prev.startDate,
-          endDate: prev.endDate,
-          type,
-          dimensions: ["date"],
-          filters,
-          rowLimit: DAILY_ROW_LIMIT,
-        }),
-        // Striking distance needs queries and positions, which only web has.
-        type === "web"
+      const [
+        current,
+        previous,
+        queryPages,
+        countries,
+        overall,
+        previousOverall,
+      ] = await Promise.all([
+        GscService.getPerformance({ ...daily, scope, startDate, endDate }),
+        GscService.getPerformance({ ...daily, scope, ...prev }),
+        // Striking distance needs queries and positions, which only overall
+        // web search has.
+        hasQueries
           ? GscService.getPerformance({
               projectId,
               startDate,
@@ -125,18 +157,26 @@ export const getSearchPerformanceReport = createServerFn({ method: "POST" })
               type,
               dimensions: ["query", "page"],
               filters,
-              rowLimit: STRIKING_DISTANCE_FETCH_LIMIT,
+              // Rows come sorted by clicks; most of the 5..20 band has none,
+              // so read Google's largest page to reach it.
+              rowLimit: GSC_API_MAX_ROW_LIMIT,
             })
-          : { rows: [] },
+          : none,
         GscService.getPerformance({
           projectId,
           startDate,
           endDate,
           type,
+          scope,
           dimensions: ["country"],
           filters: nonCountryFilters,
           rowLimit: COUNTRY_ROW_LIMIT,
         }),
+        // All clicks, which the AI search clicks are a share of.
+        isAi
+          ? GscService.getPerformance({ ...daily, startDate, endDate })
+          : none,
+        isAi ? GscService.getPerformance({ ...daily, ...prev }) : none,
       ]);
 
       return {
@@ -149,6 +189,14 @@ export const getSearchPerformanceReport = createServerFn({ method: "POST" })
         },
         totals: sumSearchTotals(current.rows),
         prevTotals: sumSearchTotals(previous.rows),
+        /** Clicks from every result, AI features included. Null outside the
+         *  AI search view. */
+        overallClicks: isAi
+          ? {
+              current: sumSearchTotals(overall.rows).clicks,
+              previous: sumSearchTotals(previousOverall.rows).clicks,
+            }
+          : null,
         trend: buildDailyTrend(current.rows, startDate, endDate),
         prevTrend: buildDailyTrend(previous.rows, prev.startDate, prev.endDate),
         strikingDistance: buildStrikingDistanceRows(queryPages.rows),
@@ -166,7 +214,8 @@ export const getSearchPerformanceReport = createServerFn({ method: "POST" })
  * One page of the queries or pages table, paginated server-side against GSC via
  * `startRow` so it scales to large properties. GSC returns no total count, so we
  * fetch one extra row to detect a next page. Each row also carries its clicks
- * in the previous period. All first-party GSC data, free.
+ * in the previous period and, in the AI search view, the page's clicks from
+ * every result. All first-party GSC data, free.
  */
 export const getSearchPerformanceTable = createServerFn({ method: "POST" })
   .middleware(requireProjectContext)
@@ -178,17 +227,20 @@ export const getSearchPerformanceTable = createServerFn({ method: "POST" })
     const prev = previousPeriod(startDate, endDate);
     const { filters } = buildGscFilters(data);
     const offset = (data.page - 1) * data.pageSize;
+    const { type, scope } = resolveView(data);
+    const isAi = scope === "generativeAi";
     const dimension = {
       projectId: context.projectId,
-      type: data.searchType,
+      type,
       dimensions: [data.dimension],
       filters,
     };
 
     try {
-      const [result, previous] = await Promise.all([
+      const [result, previous, overall] = await Promise.all([
         GscService.getPerformance({
           ...dimension,
+          scope,
           startDate,
           endDate,
           // One extra row tells us whether a further page exists.
@@ -197,19 +249,29 @@ export const getSearchPerformanceTable = createServerFn({ method: "POST" })
         }),
         GscService.getPerformance({
           ...dimension,
+          scope,
           startDate: prev.startDate,
           endDate: prev.endDate,
           rowLimit: COMPARISON_ROW_LIMIT,
         }),
+        isAi
+          ? GscService.getPerformance({
+              ...dimension,
+              startDate,
+              endDate,
+              rowLimit: GSC_API_MAX_ROW_LIMIT,
+            })
+          : null,
       ]);
 
-      const previousClicks = previousClicksLookup(
-        previous.rows,
-        COMPARISON_ROW_LIMIT,
-      );
+      const previousClicks = clicksLookup(previous.rows, COMPARISON_ROW_LIMIT);
+      const overallClicks = overall
+        ? clicksLookup(overall.rows, GSC_API_MAX_ROW_LIMIT)
+        : null;
       const fetched = toDimensionRows(result.rows).map((row) => ({
         ...row,
         prevClicks: previousClicks(row.key),
+        overallClicks: overallClicks?.(row.key) ?? null,
       }));
       const hasNextPage = fetched.length > data.pageSize;
       const rows = hasNextPage ? fetched.slice(0, data.pageSize) : fetched;
@@ -246,12 +308,14 @@ export const exportSearchPerformanceTable = createServerFn({ method: "POST" })
       dateRange: data.dateRange,
     });
     const { filters } = buildGscFilters(data);
+    const { type, scope } = resolveView(data);
 
     const result = await GscService.getPerformance({
       projectId: context.projectId,
       startDate,
       endDate,
-      type: data.searchType,
+      type,
+      scope,
       dimensions: [data.dimension],
       filters,
       rowLimit: EXPORT_ROW_LIMIT,
@@ -276,9 +340,11 @@ export const getSearchPerformanceChanges = createServerFn({ method: "POST" })
     });
     const prev = previousPeriod(startDate, endDate);
     const { filters } = buildGscFilters(data);
+    const { type, scope } = resolveView(data);
     const dimension = {
       projectId: context.projectId,
-      type: data.searchType,
+      type,
+      scope,
       dimensions: [data.dimension],
       filters,
       rowLimit: COMPARISON_ROW_LIMIT,
@@ -308,7 +374,7 @@ export const getSearchPerformanceChanges = createServerFn({ method: "POST" })
 /**
  * One query or page under the page's filters: its totals and daily trend for
  * both periods, and the pages that rank for the query (or the queries the page
- * ranks for). Discover and Google News have no queries, so nothing related.
+ * ranks for). Views without queries skip the related list.
  */
 export const getSearchPerformanceDetail = createServerFn({ method: "POST" })
   .middleware(requireProjectContext)
@@ -326,9 +392,10 @@ export const getSearchPerformanceDetail = createServerFn({ method: "POST" })
         ? { pageFilter: key }
         : { queryFilter: key }),
     });
-    const scope = { projectId: context.projectId, type: data.searchType };
+    const { type, scope, hasQueries } = resolveView(data);
+    const target = { projectId: context.projectId, type, scope };
     const daily = {
-      ...scope,
+      ...target,
       dimensions: ["date" as const],
       filters,
       rowLimit: DAILY_ROW_LIMIT,
@@ -342,9 +409,9 @@ export const getSearchPerformanceDetail = createServerFn({ method: "POST" })
           startDate: prev.startDate,
           endDate: prev.endDate,
         }),
-        data.searchType === "web"
+        hasQueries
           ? GscService.getPerformance({
-              ...scope,
+              ...target,
               startDate,
               endDate,
               dimensions: [data.dimension === "page" ? "query" : "page"],

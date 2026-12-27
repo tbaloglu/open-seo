@@ -169,7 +169,7 @@ async function fetchOurQueries(projectId: string, dateRange: GscDateRange) {
       };
       entry.impressions += row.impressions;
       entry.clicks += row.clicks;
-      entry.positionSum += row.position * row.impressions;
+      entry.positionSum += (row.position ?? 0) * row.impressions;
       queries.set(key, entry);
     }
     if (result.rows.length < GSC_PAGE_SIZE) break;

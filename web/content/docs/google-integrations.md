@@ -41,6 +41,7 @@ For a walkthrough of adding and verifying a site in Search Console, see [How to 
 Open **GSC Insights** in the project sidebar, under My Site.
 
 - **Date range:** last 7 days, 28 days (the default) or 3 months. Search Console data runs about 3 days behind, so ranges end 3 days ago.
+- **Results:** All results, or AI search: only clicks and impressions from Google's AI features (AI Overviews, AI Mode and the AI features in Discover). AI search data starts May 18, 2026 and shows pages only, each with the share of its clicks that came from AI. Google does not report the queries or positions behind it.
 - **Search type:** Web search, Discover or Google News. Discover and Google News show pages only; Google reports no queries or positions for them.
 - **Device and country:** narrow everything on the page to one device or country.
 - **Chart:** clicks, impressions, click-through rate and average position, each compared with the period before. Click a metric to show or hide its line. With one metric on, the chart adds the period before as a dashed line.
@@ -62,7 +63,7 @@ The **Google Analytics** card on the project dashboard shows organic search over
 
 With [OpenSEO MCP](/docs/mcp) connected, your agent can read both, with no credits:
 
-- **Search Console:** performance by query, page, country, device or date, for web, image, video, news and Discover search, up to 16 months back. It can also check whether specific URLs are indexed, up to 10 at a time.
+- **Search Console:** performance by query, page, country, device or date, for web, image, video, news and Discover search, up to 16 months back, and clicks and impressions from Google's AI features alone (from May 18, 2026). It can also check whether specific URLs are indexed, up to 10 at a time.
 - **Analytics:** organic overview, landing pages, page performance, key events, traffic acquisition, ecommerce, site search, audience and measurement health.
 - **Both together:** pages ranking 4th to 20th in Search Console, with what their visitors did in Analytics.
 
